@@ -29,17 +29,28 @@ export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 10
 export const usdToBs = (usd: number, rate: number) => round2(usd * rate);
 export const bsToUsd = (bs: number, rate: number) => (rate > 0 ? round2(bs / rate) : 0);
 
-const dateFmt = new Intl.DateTimeFormat("es-VE", { day: "2-digit", month: "2-digit", year: "numeric" });
+const dateFmt = new Intl.DateTimeFormat("es-VE", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
 const dateTimeFmt = new Intl.DateTimeFormat("es-VE", {
   day: "2-digit",
   month: "2-digit",
   hour: "2-digit",
   minute: "2-digit",
 });
-const longDateFmt = new Intl.DateTimeFormat("es-VE", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const longDateFmt = new Intl.DateTimeFormat("es-VE", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
 
-export const fmtDate = (d: string | Date | null | undefined) => (d ? dateFmt.format(new Date(d)) : "—");
-export const fmtDateTime = (d: string | Date | null | undefined) => (d ? dateTimeFmt.format(new Date(d)) : "—");
+export const fmtDate = (d: string | Date | null | undefined) =>
+  d ? dateFmt.format(new Date(d)) : "—";
+export const fmtDateTime = (d: string | Date | null | undefined) =>
+  d ? dateTimeFmt.format(new Date(d)) : "—";
 export const fmtLongDate = (d: string | Date) => {
   const s = longDateFmt.format(new Date(d));
   return s.charAt(0).toUpperCase() + s.slice(1);

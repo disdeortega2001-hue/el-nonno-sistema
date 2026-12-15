@@ -1,4 +1,5 @@
 import { round2 } from "./format";
+import type { ProductMeta } from "./meta";
 
 export type PriceKind = "detal" | "mayor";
 
@@ -18,6 +19,7 @@ export interface ProductLike {
   price_mayor: number;
   stock: number;
   presentations: Presentation[];
+  meta?: ProductMeta | undefined;
 }
 
 /** One line of a sale document, stored in sales_docs.items. */
@@ -39,7 +41,10 @@ export interface DocItem {
   line_total: number;
 }
 
-export function unitPrice(p: Pick<ProductLike, "price_detal" | "price_mayor">, kind: PriceKind): number {
+export function unitPrice(
+  p: Pick<ProductLike, "price_detal" | "price_mayor">,
+  kind: PriceKind,
+): number {
   return Number(kind === "mayor" ? p.price_mayor : p.price_detal);
 }
 
@@ -70,11 +75,17 @@ export function buildLine(
 }
 
 /** Re-price existing lines when the price list (detal/mayor) changes. */
-export function repriceLines(lines: DocItem[], products: ProductLike[], kind: PriceKind): DocItem[] {
+export function repriceLines(
+  lines: DocItem[],
+  products: ProductLike[],
+  kind: PriceKind,
+): DocItem[] {
   return lines.map((l) => {
     const p = products.find((x) => x.id === l.product_id);
     if (!p) return l;
-    const pres = l.presentation ? (p.presentations.find((x) => x.name === l.presentation) ?? null) : null;
+    const pres = l.presentation
+      ? (p.presentations.find((x) => x.name === l.presentation) ?? null)
+      : null;
     return buildLine(p, kind, l.count, pres);
   });
 }
@@ -84,11 +95,20 @@ export function linesTotal(lines: DocItem[]): number {
 }
 
 /** Merge a new line into the cart: same product + presentation adds up. */
-export function addToCart(lines: DocItem[], line: DocItem, product: ProductLike, kind: PriceKind): DocItem[] {
-  const idx = lines.findIndex((l) => l.product_id === line.product_id && l.presentation === line.presentation);
+export function addToCart(
+  lines: DocItem[],
+  line: DocItem,
+  product: ProductLike,
+  kind: PriceKind,
+): DocItem[] {
+  const idx = lines.findIndex(
+    (l) => l.product_id === line.product_id && l.presentation === line.presentation,
+  );
   if (idx === -1) return [...lines, line];
   const existing = lines[idx]!;
-  const pres = line.presentation ? (product.presentations.find((x) => x.name === line.presentation) ?? null) : null;
+  const pres = line.presentation
+    ? (product.presentations.find((x) => x.name === line.presentation) ?? null)
+    : null;
   const merged = buildLine(product, kind, existing.count + line.count, pres);
   return lines.map((l, i) => (i === idx ? merged : l));
 }
@@ -100,6 +120,56 @@ export function round3(n: number) {
 /** Base units a cart already takes from a product (all presentations). */
 export function qtyInCart(lines: DocItem[], productId: string): number {
   return round3(lines.filter((l) => l.product_id === productId).reduce((s, l) => s + l.qty, 0));
+}
+
+export function isComboProduct(p: Pick<ProductLike, "meta">): boolean {
+  return Boolean(p.meta?.combo && p.meta.combo.length > 0);
+}
+
+/** Total shelf units required from each component/regular product for a set of lines. */
+export function componentDemandMap(lines: DocItem[], products: ProductLike[]): Map<string, number> {
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const demand = new Map<string, number>();
+  for (const l of lines) {
+    const prod = byId.get(l.product_id);
+    const combo = prod?.meta?.combo;
+    if (combo && combo.length > 0) {
+      for (const comp of combo) {
+        const needed = round3(Number(l.qty) * Number(comp.qty));
+        demand.set(comp.product_id, round3((demand.get(comp.product_id) ?? 0) + needed));
+      }
+    } else {
+      demand.set(l.product_id, round3((demand.get(l.product_id) ?? 0) + Number(l.qty)));
+    }
+  }
+  return demand;
+}
+
+/** Available packs of a combo product given current product stocks, reserved map, and extra cart demand. */
+export function comboStockAvailable(
+  product: ProductLike,
+  products: ProductLike[],
+  reserved: Map<string, number>,
+  cartDemand: Map<string, number> = new Map(),
+): number {
+  const combo = product.meta?.combo;
+  if (!combo || combo.length === 0) {
+    return round3(
+      Number(product.stock) - (reserved.get(product.id) ?? 0) - (cartDemand.get(product.id) ?? 0),
+    );
+  }
+  const byId = new Map(products.map((p) => [p.id, p]));
+  let minPacks = Infinity;
+  for (const c of combo) {
+    const comp = byId.get(c.product_id);
+    if (!comp || !(c.qty > 0)) return 0;
+    const availComp = round3(
+      Number(comp.stock) - (reserved.get(comp.id) ?? 0) - (cartDemand.get(comp.id) ?? 0),
+    );
+    const packs = Math.floor((availComp + 0.0005) / Number(c.qty));
+    if (packs < minPacks) minPacks = packs;
+  }
+  return Number.isFinite(minPacks) ? Math.max(0, minPacks) : 0;
 }
 
 /** "3 cajas + 10 und" style breakdown using the largest presentation. */
@@ -132,12 +202,26 @@ export interface DocLike {
   paid_usd: number;
 }
 
-/** Units held by open orders (pedidos por facturar), per product id. */
-export function reservedByProduct(docs: DocLike[]): Map<string, number> {
+/** Units held by open orders (pedidos por facturar), per product id (expanding combos if products passed). */
+export function reservedByProduct(
+  docs: DocLike[],
+  products: ProductLike[] = [],
+): Map<string, number> {
+  const byId = new Map(products.map((p) => [p.id, p]));
   const m = new Map<string, number>();
   for (const d of docs) {
     if (d.kind !== "pedido" || d.status !== "por_facturar") continue;
-    for (const it of d.items) m.set(it.product_id, round3((m.get(it.product_id) ?? 0) + Number(it.qty)));
+    for (const it of d.items) {
+      const prod = byId.get(it.product_id);
+      const combo = prod?.meta?.combo;
+      if (combo && combo.length > 0) {
+        for (const c of combo) {
+          m.set(c.product_id, round3((m.get(c.product_id) ?? 0) + Number(it.qty) * Number(c.qty)));
+        }
+      } else {
+        m.set(it.product_id, round3((m.get(it.product_id) ?? 0) + Number(it.qty)));
+      }
+    }
   }
   return m;
 }
@@ -160,13 +244,171 @@ export function creditAvailable(limit: number, debt: number): number {
   return round2(Math.max(0, Number(limit) - debt));
 }
 
-export type PaymentMethod = "divisas" | "bolivares" | "pago_movil" | "punto";
+export type PaymentMethod = "divisas" | "bolivares" | "pago_movil" | "transferencia" | "punto";
 
 export const PAYMENT_METHODS: { key: PaymentMethod; label: string; currency: "usd" | "bs" }[] = [
   { key: "divisas", label: "Divisas", currency: "usd" },
   { key: "bolivares", label: "Bolívares", currency: "bs" },
   { key: "pago_movil", label: "Pago móvil", currency: "bs" },
+  { key: "transferencia", label: "Transferencia", currency: "bs" },
   { key: "punto", label: "Punto de venta", currency: "bs" },
 ];
 
 export const methodLabel = (k: string) => PAYMENT_METHODS.find((m) => m.key === k)?.label ?? k;
+
+export interface SaleModifiers {
+  discountPct?: number | undefined;
+  discountUsd?: number | undefined;
+  applyIva?: boolean | undefined;
+  applyIgtf?: boolean | undefined;
+  /** Base amount in USD paid in foreign currency cash (divisas) when calculating IGTF 3%. */
+  divisasBaseUsd?: number | undefined;
+}
+
+export interface SaleTotalsBreakdown {
+  subtotal: number;
+  discountUsd: number;
+  taxableBase: number;
+  ivaUsd: number;
+  igtfUsd: number;
+  total: number;
+}
+
+export function computeSaleTotals(subtotal: number, mod: SaleModifiers = {}): SaleTotalsBreakdown {
+  const sub = round2(Math.max(0, subtotal));
+  const rawDisc =
+    mod.discountPct && mod.discountPct > 0
+      ? round2((sub * Math.min(99, mod.discountPct)) / 100)
+      : round2(Math.max(0, mod.discountUsd ?? 0));
+  const discountUsd = Math.min(sub, rawDisc);
+  // Descuento, IVA (16%), and IGTF (3%) are strictly mutually exclusive.
+  if (discountUsd > 0) {
+    const taxableBase = round2(Math.max(0, sub - discountUsd));
+    return { subtotal: sub, discountUsd, taxableBase, ivaUsd: 0, igtfUsd: 0, total: taxableBase };
+  }
+  if (mod.applyIva) {
+    const ivaUsd = round2(sub * 0.16);
+    return {
+      subtotal: sub,
+      discountUsd: 0,
+      taxableBase: sub,
+      ivaUsd,
+      igtfUsd: 0,
+      total: round2(sub + ivaUsd),
+    };
+  }
+  if (mod.applyIgtf) {
+    const igtfBase =
+      mod.divisasBaseUsd !== undefined ? Math.min(sub, Math.max(0, mod.divisasBaseUsd)) : sub;
+    const igtfUsd = round2(igtfBase * 0.03);
+    return {
+      subtotal: sub,
+      discountUsd: 0,
+      taxableBase: sub,
+      ivaUsd: 0,
+      igtfUsd,
+      total: round2(sub + igtfUsd),
+    };
+  }
+  return { subtotal: sub, discountUsd: 0, taxableBase: sub, ivaUsd: 0, igtfUsd: 0, total: sub };
+}
+
+export type ActiveSaleModifier = "none" | "discount" | "iva" | "igtf";
+
+/**
+ * Resolves the effective sale breakdown for a given payment tender:
+ * - Descuento, IVA (16%), and IGTF (3%) cannot be active together.
+ * - If Descuento is active, neither IVA nor IGTF is applied regardless of payment method.
+ * - Otherwise, when autoTaxByMethod is enabled and a payment method has an amount:
+ *   - Divisas ($) automatically applies IGTF (3% on divisas base, no IVA).
+ *   - Bs methods (bolivares, pago_movil, transferencia, punto) without Divisas automatically apply IVA (16%).
+ */
+export function computeTotalsForPayment(
+  subtotal: number,
+  cartMod: Pick<SaleModifiers, "discountPct" | "discountUsd" | "applyIva" | "applyIgtf">,
+  tender: Partial<Record<PaymentMethod, number>>,
+  autoTaxByMethod = true,
+): { breakdown: SaleTotalsBreakdown; activeModifier: ActiveSaleModifier } {
+  const discCheck = computeSaleTotals(subtotal, {
+    discountPct: cartMod.discountPct,
+    discountUsd: cartMod.discountUsd,
+  });
+  if (discCheck.discountUsd > 0) {
+    return { breakdown: discCheck, activeModifier: "discount" };
+  }
+
+  const div = Math.max(0, Number(tender.divisas ?? 0));
+  const hasBs =
+    Math.max(0, Number(tender.bolivares ?? 0)) > 0 ||
+    Math.max(0, Number(tender.pago_movil ?? 0)) > 0 ||
+    Math.max(0, Number(tender.transferencia ?? 0)) > 0 ||
+    Math.max(0, Number(tender.punto ?? 0)) > 0;
+
+  if (autoTaxByMethod) {
+    if (div > 0) {
+      return {
+        breakdown: computeSaleTotals(subtotal, {
+          applyIgtf: true,
+          divisasBaseUsd: Math.min(subtotal, div),
+        }),
+        activeModifier: "igtf",
+      };
+    }
+    if (hasBs) {
+      return {
+        breakdown: computeSaleTotals(subtotal, { applyIva: true }),
+        activeModifier: "iva",
+      };
+    }
+  }
+
+  if (cartMod.applyIva) {
+    return { breakdown: computeSaleTotals(subtotal, { applyIva: true }), activeModifier: "iva" };
+  }
+  if (cartMod.applyIgtf) {
+    return { breakdown: computeSaleTotals(subtotal, { applyIgtf: true }), activeModifier: "igtf" };
+  }
+  return { breakdown: computeSaleTotals(subtotal, {}), activeModifier: "none" };
+}
+
+/** Computes the exact full payment amount for a single selected payment method in its currency ($ or Bs). */
+export function computeFullMethodTarget(
+  subtotal: number,
+  cartMod: Pick<SaleModifiers, "discountPct" | "discountUsd" | "applyIva" | "applyIgtf">,
+  method: PaymentMethod,
+  rate: number,
+  autoTaxByMethod = true,
+): { totalUsd: number; inputAmount: number; activeModifier: ActiveSaleModifier } {
+  const dummyTender: Partial<Record<PaymentMethod, number>> =
+    method === "divisas" ? { divisas: Math.max(1, subtotal * 1.1) } : { [method]: 1 };
+  const { breakdown, activeModifier } = computeTotalsForPayment(
+    subtotal,
+    cartMod,
+    dummyTender,
+    autoTaxByMethod,
+  );
+  const inputAmount =
+    method === "divisas" ? breakdown.total : round2(breakdown.total * (Number(rate) || 0));
+  return { totalUsd: breakdown.total, inputAmount, activeModifier };
+}
+
+/**
+ * Adjusts line_total values proportionally so their sum equals `finalTotal` exactly.
+ * Keeps `count`, `qty`, and `price` intact so inventory deduction is unaffected.
+ */
+export function applyTotalsToLines(lines: DocItem[], finalTotal: number): DocItem[] {
+  if (lines.length === 0) return [];
+  const sub = linesTotal(lines);
+  if (Math.abs(sub - finalTotal) < 0.005 || sub <= 0) return lines;
+  const factor = finalTotal / sub;
+  const scaled = lines.map((l) => ({ ...l, line_total: round2(l.line_total * factor) }));
+  const diff = round2(finalTotal - linesTotal(scaled));
+  if (Math.abs(diff) > 0) {
+    const lastIdx = scaled.length - 1;
+    scaled[lastIdx] = {
+      ...scaled[lastIdx]!,
+      line_total: round2(Math.max(0, scaled[lastIdx]!.line_total + diff)),
+    };
+  }
+  return scaled;
+}

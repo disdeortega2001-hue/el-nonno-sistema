@@ -11,15 +11,32 @@ import { EmptyState, PageHeader, Panel, Segmented } from "@/components/app/ui-bi
 import { ensureAll, pageHead, RouteError, RouteNotFound } from "@/components/app/route-bits";
 import { CategoryChips } from "@/components/app/ProductPicker";
 import { CategoryImage } from "@/components/app/CategoryImage";
-import { categoriesQuery, productsQuery, settingsQuery, type Category, type Product } from "@/lib/db";
+import {
+  categoriesQuery,
+  productsQuery,
+  salesDocsQuery,
+  settingsQuery,
+  type Category,
+  type Product,
+} from "@/lib/db";
 import { fmtBs, fmtDate, fmtQty, fmtRate, fmtUsd, usdToBs, whatsappUrl } from "@/lib/format";
-import { presentationPrice, unitPrice, type PriceKind } from "@/lib/pricing";
+import {
+  comboStockAvailable,
+  isComboProduct,
+  presentationPrice,
+  reservedByProduct,
+  stockBreakdown,
+  unitPrice,
+  type PriceKind,
+} from "@/lib/pricing";
 import { escapeHtml, printHtml } from "@/lib/print";
 import logo from "@/assets/nonno-logo.webp";
 
 export const Route = createFileRoute("/_authenticated/lista-precios")({
-  head: () => pageHead("Lista de precios", "Lista para mandar por WhatsApp, copiar o imprimir en PDF."),
-  loader: ({ context }) => ensureAll(context.queryClient, [settingsQuery, productsQuery, categoriesQuery]),
+  head: () =>
+    pageHead("Lista de precios", "Lista para mandar por WhatsApp, copiar o imprimir en PDF."),
+  loader: ({ context }) =>
+    ensureAll(context.queryClient, [settingsQuery, productsQuery, categoriesQuery, salesDocsQuery]),
   component: ListaPrecios,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
@@ -29,6 +46,8 @@ function ListaPrecios() {
   const { data: settings } = useSuspenseQuery(settingsQuery);
   const { data: products } = useSuspenseQuery(productsQuery);
   const { data: categories } = useSuspenseQuery(categoriesQuery);
+  const { data: docs } = useSuspenseQuery(salesDocsQuery);
+  const reserved = useMemo(() => reservedByProduct(docs, products), [docs, products]);
   const rate = Number(settings.rate);
 
   const [kind, setKind] = useState<PriceKind>("mayor");
@@ -39,14 +58,16 @@ function ListaPrecios() {
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return products.filter(
-      (p) =>
+    return products.filter((p) => {
+      const avail = comboStockAvailable(p, products, reserved);
+      return (
         p.active &&
-        (!onlyStock || Number(p.stock) > 0) &&
+        (!onlyStock || avail > 0) &&
         (cat === "all" || p.category_id === cat) &&
-        (!s || p.name.toLowerCase().includes(s) || p.code.toLowerCase().includes(s)),
-    );
-  }, [products, onlyStock, cat, q]);
+        (!s || p.name.toLowerCase().includes(s) || p.code.toLowerCase().includes(s))
+      );
+    });
+  }, [products, reserved, onlyStock, cat, q]);
 
   const groups = useMemo(() => {
     const out: { category: Category | null; items: Product[] }[] = [];
@@ -54,7 +75,9 @@ function ListaPrecios() {
       const items = filtered.filter((p) => p.category_id === c.id);
       if (items.length > 0) out.push({ category: c, items });
     }
-    const uncat = filtered.filter((p) => !p.category_id || !categories.some((c) => c.id === p.category_id));
+    const uncat = filtered.filter(
+      (p) => !p.category_id || !categories.some((c) => c.id === p.category_id),
+    );
     if (uncat.length > 0) out.push({ category: null, items: uncat });
     return out;
   }, [categories, filtered]);
@@ -101,7 +124,10 @@ function ListaPrecios() {
           .map((p) => {
             const u = unitPrice(p, kind);
             const pres = p.presentations
-              .map((pr) => `${escapeHtml(pr.name)} x${fmtQty(pr.qty)}: <b>${fmtUsd(presentationPrice(pr, kind))}</b>`)
+              .map(
+                (pr) =>
+                  `${escapeHtml(pr.name)} x${fmtQty(pr.qty)}: <b>${fmtUsd(presentationPrice(pr, kind))}</b>`,
+              )
               .join(" · ");
             return `<tr>
               <td>${escapeHtml(p.code)}</td>
@@ -130,6 +156,8 @@ function ListaPrecios() {
   return (
     <div className="space-y-5">
       <PageHeader
+        icon={Tags}
+        iconTone="amber"
         title="Lista de precios"
         subtitle={`Precios actualizados al ${fmtDate(new Date())} · ${fmtRate(rate)}`}
         actions={
@@ -158,17 +186,26 @@ function ListaPrecios() {
             { value: "detal", label: "Lista al detal" },
           ]}
         />
-        <div className="relative min-w-52 flex-1">
+        <div className="relative min-w-0 w-full sm:min-w-52 sm:flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filtrar producto…" className="pl-9" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Filtrar producto…"
+            className="pl-9"
+          />
         </div>
         <div className="flex items-center gap-2">
           <Switch id="onlyStock" checked={onlyStock} onCheckedChange={setOnlyStock} />
-          <Label htmlFor="onlyStock" className="text-sm">Solo con existencia</Label>
+          <Label htmlFor="onlyStock" className="text-sm">
+            Solo con existencia
+          </Label>
         </div>
         <div className="flex items-center gap-2">
           <Switch id="showBs" checked={showBs} onCheckedChange={setShowBs} />
-          <Label htmlFor="showBs" className="text-sm">Mostrar Bs</Label>
+          <Label htmlFor="showBs" className="text-sm">
+            Mostrar Bs
+          </Label>
         </div>
       </div>
 
@@ -186,7 +223,7 @@ function ListaPrecios() {
               title={g.category?.name ?? "Otros productos"}
               actions={
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <CategoryImage category={g.category} className="h-7 w-7 rounded" />
+                  <CategoryImage category={g.category} className="h-8 w-8 rounded-xl" />
                   <span>{g.items.length} productos</span>
                 </div>
               }
@@ -198,6 +235,7 @@ function ListaPrecios() {
                       <th className="py-2 pr-3">Código</th>
                       <th className="py-2 pr-3">Producto</th>
                       <th className="py-2 pr-3">Presentaciones</th>
+                      <th className="py-2 pr-3 text-right">Existencia</th>
                       <th className="py-2 text-right">Precio $</th>
                       {showBs && <th className="py-2 pl-4 text-right">Precio Bs</th>}
                     </tr>
@@ -205,21 +243,56 @@ function ListaPrecios() {
                   <tbody>
                     {g.items.map((p) => {
                       const u = unitPrice(p, kind);
+                      const isCombo = isComboProduct(p);
+                      const avail = comboStockAvailable(p, products, reserved);
                       return (
                         <tr key={p.id} className="border-t last:border-b-0">
                           <td className="py-2.5 pr-3 text-xs text-muted-foreground">{p.code}</td>
                           <td className="py-2.5 pr-3 font-semibold">
-                            {p.name} <span className="text-xs font-normal text-muted-foreground">/ {p.unit}</span>
+                            <div className="flex items-center gap-2.5">
+                              {p.meta?.image && (
+                                <img
+                                  src={p.meta.image}
+                                  alt={p.name}
+                                  referrerPolicy="no-referrer"
+                                  className="h-8 w-8 shrink-0 rounded-xl border object-cover"
+                                />
+                              )}
+                              <span>
+                                {p.name}{" "}
+                                <span className="text-xs font-normal text-muted-foreground">
+                                  / {p.unit}
+                                </span>
+                              </span>
+                            </div>
                           </td>
                           <td className="py-2.5 pr-3 text-xs text-muted-foreground">
-                            {p.presentations.length === 0
-                              ? "—"
-                              : p.presentations
-                                  .map((pr) => `${pr.name} x${fmtQty(pr.qty)}: ${fmtUsd(presentationPrice(pr, kind))}`)
-                                  .join(" · ")}
+                            {isCombo
+                              ? `Combo: ${p.meta!.combo!.map((c) => `${fmtQty(c.qty)}x ${c.name}`).join(" + ")}`
+                              : p.presentations.length === 0
+                                ? "—"
+                                : p.presentations
+                                    .map(
+                                      (pr) =>
+                                        `${pr.name} x${fmtQty(pr.qty)}: ${fmtUsd(presentationPrice(pr, kind))}`,
+                                    )
+                                    .join(" · ")}
+                          </td>
+                          <td
+                            className={`py-2.5 pr-3 text-right text-xs font-semibold tabular ${avail <= 0 ? "text-destructive" : "text-muted-foreground"}`}
+                          >
+                            {avail <= 0
+                              ? "Agotado"
+                              : isCombo
+                                ? `${fmtQty(avail)} combos`
+                                : stockBreakdown(avail, p.unit, p.presentations)}
                           </td>
                           <td className="py-2.5 text-right font-bold tabular">{fmtUsd(u)}</td>
-                          {showBs && <td className="py-2.5 pl-4 text-right text-muted-foreground tabular">{fmtBs(usdToBs(u, rate))}</td>}
+                          {showBs && (
+                            <td className="py-2.5 pl-4 text-right text-muted-foreground tabular">
+                              {fmtBs(usdToBs(u, rate))}
+                            </td>
+                          )}
                         </tr>
                       );
                     })}

@@ -1,0 +1,814 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Global Default-Deny Safety Net (Must be first)
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email is string;
+    }
+
+    function isOwner(userId) {
+      return hasVerifiedEmail() && request.auth.uid == userId;
+    }
+
+    function isUidOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return hasVerifiedEmail() &&
+        request.auth.token.email.trim().lower() == 'inversioneselnonno2025ca@gmail.com';
+    }
+
+    function inviteKey() {
+      return hashing.sha256(request.auth.token.email.trim().lower().toUtf8()).toHexString().lower();
+    }
+
+    function hasMatchingInvite(roleVal) {
+      return hasVerifiedEmail() &&
+        exists(/databases/$(database)/documents/memberInvites/$(inviteKey())) &&
+        get(/databases/$(database)/documents/memberInvites/$(inviteKey())).data.role == roleVal;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function memberDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isActiveMember() {
+      return isBootstrapAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        memberDoc().data.active == true
+      );
+    }
+
+    function isVendedor() {
+      return !isAdmin() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        memberDoc().data.role == 'vendedor';
+    }
+
+    function isAdminOrEmpleado() {
+      return isActiveMember() && !isVendedor();
+    }
+
+    function isOptString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isOptId(val) {
+      return val == null || isValidId(val);
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Pure static checks — no existing()/diff())
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['id', 'display_name', 'active', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'display_name', 'active', 'role', 'createdAt', 'updatedAt']) &&
+        data.id == userId &&
+        isValidId(data.id) &&
+        data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 120 &&
+        data.active is bool &&
+        data.role in ['admin', 'empleado', 'vendedor'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateContact(data) {
+      return data.keys().hasAll(['email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'createdAt', 'updatedAt']) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data, userId) {
+      return data.keys().hasAll(['uid', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'createdAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMemberInvite(data, inviteId) {
+      return data.keys().hasAll(['id', 'email', 'display_name', 'role', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'email', 'display_name', 'role', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.id == inviteId &&
+        isValidId(data.id) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 120 &&
+        data.role in ['admin', 'empleado', 'vendedor'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'id', 'bizId', 'company_name', 'rif', 'phone', 'address',
+          'rate', 'rate_source', 'rate_updated_at', 'price_list_note',
+          'seeded', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bizId', 'company_name', 'rif', 'phone', 'address',
+          'rate', 'rate_source', 'rate_updated_at', 'price_list_note',
+          'seeded', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == 1 &&
+        data.bizId == 'el-nonno' &&
+        data.company_name is string && data.company_name.size() >= 1 && data.company_name.size() <= 160 &&
+        data.rif is string && data.rif.size() <= 40 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.address is string && data.address.size() <= 300 &&
+        data.rate is number && data.rate >= 0 &&
+        data.rate_source in ['bcv', 'manual'] &&
+        data.rate_updated_at is string && data.rate_updated_at.size() <= 64 &&
+        data.price_list_note is string && data.price_list_note.size() <= 4000 &&
+        data.seeded is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCounterDoc(data) {
+      return data.keys().hasAll(['bizId', 'cotizacion', 'pedido', 'factura', 'compra', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['bizId', 'cotizacion', 'pedido', 'factura', 'compra', 'createdAt', 'updatedAt']) &&
+        data.bizId == 'el-nonno' &&
+        data.cotizacion is number && data.cotizacion >= 0 &&
+        data.pedido is number && data.pedido >= 0 &&
+        data.factura is number && data.factura >= 0 &&
+        data.compra is number && data.compra >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data, catId) {
+      return data.keys().hasAll(['id', 'bizId', 'name', 'sort', 'image_key', 'image_url', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'bizId', 'name', 'sort', 'image_key', 'image_url', 'createdAt', 'updatedAt']) &&
+        data.id == catId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.sort is number &&
+        isOptString(data.image_key, 64) &&
+        isOptString(data.image_url, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data, prodId) {
+      return data.keys().hasAll([
+          'id', 'bizId', 'code', 'name', 'category_id', 'unit',
+          'cost', 'price_detal', 'price_mayor', 'stock', 'min_stock',
+          'active', 'presentations', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bizId', 'code', 'name', 'category_id', 'unit',
+          'cost', 'price_detal', 'price_mayor', 'stock', 'min_stock',
+          'active', 'presentations', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == prodId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 64 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        isOptId(data.category_id) &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24 &&
+        data.cost is number && data.cost >= 0 &&
+        data.price_detal is number && data.price_detal >= 0 &&
+        data.price_mayor is number && data.price_mayor >= 0 &&
+        data.stock is number &&
+        data.min_stock is number && data.min_stock >= 0 &&
+        data.active is bool &&
+        data.presentations is list && data.presentations.size() <= 30 &&
+        (data.presentations.size() == 0 || data.presentations[0] is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClient(data, clientId) {
+      return data.keys().hasAll([
+          'id', 'bizId', 'name', 'rif', 'phone', 'address',
+          'kind', 'credit_limit', 'credit_days', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bizId', 'name', 'rif', 'phone', 'address',
+          'kind', 'credit_limit', 'credit_days', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == clientId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.rif is string && data.rif.size() <= 40 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.address is string && data.address.size() <= 500 &&
+        data.kind in ['detal', 'mayor'] &&
+        data.credit_limit is number && data.credit_limit >= 0 &&
+        data.credit_days is number && data.credit_days >= 0 &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data, supplierId) {
+      return data.keys().hasAll(['id', 'bizId', 'name', 'rif', 'phone', 'address', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'bizId', 'name', 'rif', 'phone', 'address', 'createdAt', 'updatedAt']) &&
+        data.id == supplierId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.rif is string && data.rif.size() <= 40 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.address is string && data.address.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSalesDoc(data, docId) {
+      return data.keys().hasAll([
+          'id', 'bizId', 'kind', 'number', 'status',
+          'client_id', 'client_name', 'price_kind', 'payment_type',
+          'items', 'total_usd', 'paid_usd', 'rate', 'note',
+          'source_id', 'due_date', 'created_by', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bizId', 'kind', 'number', 'status',
+          'client_id', 'client_name', 'price_kind', 'payment_type',
+          'items', 'total_usd', 'paid_usd', 'rate', 'note',
+          'source_id', 'due_date', 'created_by', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        data.kind in ['cotizacion', 'pedido', 'factura'] &&
+        data.number is string && data.number.size() >= 1 && data.number.size() <= 32 &&
+        data.status in ['abierta', 'convertida', 'cancelada', 'por_facturar', 'facturado', 'cancelado', 'pagada', 'pendiente', 'anulada'] &&
+        isOptId(data.client_id) &&
+        data.client_name is string && data.client_name.size() >= 1 && data.client_name.size() <= 160 &&
+        data.price_kind in ['detal', 'mayor'] &&
+        data.payment_type in ['contado', 'credito'] &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 250 &&
+        data.items[0] is map &&
+        data.total_usd is number && data.total_usd >= 0 &&
+        data.paid_usd is number && data.paid_usd >= 0 &&
+        data.rate is number && data.rate >= 0 &&
+        data.note is string && data.note.size() <= 8000 &&
+        isOptId(data.source_id) &&
+        isOptString(data.due_date, 32) &&
+        isValidId(data.created_by) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data, paymentId) {
+      return data.keys().hasAll([
+          'id', 'bizId', 'doc_id', 'client_id', 'method',
+          'amount_usd', 'amount_bs', 'rate', 'reference',
+          'created_by', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bizId', 'doc_id', 'client_id', 'method',
+          'amount_usd', 'amount_bs', 'rate', 'reference',
+          'created_by', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == paymentId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        isValidId(data.doc_id) &&
+        isOptId(data.client_id) &&
+        data.method is string && data.method.size() >= 1 && data.method.size() <= 48 &&
+        data.amount_usd is number && data.amount_usd > 0 &&
+        data.amount_bs is number && data.amount_bs >= 0 &&
+        data.rate is number && data.rate >= 0 &&
+        data.reference is string && data.reference.size() <= 120 &&
+        isValidId(data.created_by) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPurchase(data, purchaseId) {
+      return data.keys().hasAll([
+          'id', 'bizId', 'number', 'supplier_id', 'supplier_name',
+          'invoice_no', 'control_no', 'invoice_date', 'items',
+          'total_usd', 'paid_usd', 'payment_type', 'status',
+          'rate', 'note', 'created_by', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bizId', 'number', 'supplier_id', 'supplier_name',
+          'invoice_no', 'control_no', 'invoice_date', 'items',
+          'total_usd', 'paid_usd', 'payment_type', 'status',
+          'rate', 'note', 'created_by', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == purchaseId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        data.number is string && data.number.size() >= 1 && data.number.size() <= 32 &&
+        isOptId(data.supplier_id) &&
+        data.supplier_name is string && data.supplier_name.size() >= 1 && data.supplier_name.size() <= 160 &&
+        data.invoice_no is string && data.invoice_no.size() <= 64 &&
+        data.control_no is string && data.control_no.size() <= 64 &&
+        data.invoice_date is string && data.invoice_date.size() <= 32 &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 250 &&
+        data.items[0] is map &&
+        data.total_usd is number && data.total_usd >= 0 &&
+        data.paid_usd is number && data.paid_usd >= 0 &&
+        data.payment_type in ['contado', 'credito', 'abono'] &&
+        data.status in ['registrada', 'anulada'] &&
+        data.rate is number && data.rate >= 0 &&
+        data.note is string && data.note.size() <= 8000 &&
+        isValidId(data.created_by) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockMovement(data, movId) {
+      return data.keys().hasAll([
+          'id', 'bizId', 'product_id', 'qty', 'kind',
+          'reason', 'ref', 'created_by', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bizId', 'product_id', 'qty', 'kind',
+          'reason', 'ref', 'created_by', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == movId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        isValidId(data.product_id) &&
+        data.qty is number && data.qty != 0 &&
+        data.kind in ['venta', 'compra', 'ajuste', 'merma', 'anulacion'] &&
+        data.reason is string && data.reason.size() <= 300 &&
+        data.ref is string && data.ref.size() <= 64 &&
+        isValidId(data.created_by) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCashClosing(data, dayId) {
+      return data.keys().hasAll([
+          'id', 'bizId', 'day', 'opening_usd', 'opening_bs',
+          'counted_usd', 'counted_bs', 'pos_batch', 'pos_amount_bs',
+          'note', 'closed_by', 'closed_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bizId', 'day', 'opening_usd', 'opening_bs',
+          'counted_usd', 'counted_bs', 'pos_batch', 'pos_amount_bs',
+          'note', 'closed_by', 'closed_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == dayId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        data.day is string && data.day.size() >= 8 && data.day.size() <= 20 &&
+        data.opening_usd is number && data.opening_usd >= 0 &&
+        data.opening_bs is number && data.opening_bs >= 0 &&
+        data.counted_usd is number && data.counted_usd >= 0 &&
+        data.counted_bs is number && data.counted_bs >= 0 &&
+        data.pos_batch is string && data.pos_batch.size() <= 64 &&
+        data.pos_amount_bs is number && data.pos_amount_bs >= 0 &&
+        data.note is string && data.note.size() <= 16000 &&
+        isOptId(data.closed_by) &&
+        data.closed_at is string && data.closed_at.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmployee(data, empId) {
+      return data.keys().hasAll([
+          'id', 'bizId', 'user_id', 'name', 'cedula', 'role_title',
+          'phone', 'email', 'address', 'photo', 'hire_date', 'active',
+          'salary_usd', 'pay_frequency', 'rest_days', 'loans', 'credits',
+          'absences', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bizId', 'user_id', 'name', 'cedula', 'role_title',
+          'phone', 'email', 'address', 'photo', 'hire_date', 'active',
+          'salary_usd', 'pay_frequency', 'rest_days', 'loans', 'credits',
+          'absences', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == empId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        isOptId(data.user_id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.cedula is string && data.cedula.size() <= 40 &&
+        data.role_title is string && data.role_title.size() >= 1 && data.role_title.size() <= 80 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.email is string && data.email.size() <= 254 &&
+        data.address is string && data.address.size() <= 300 &&
+        data.photo is string && data.photo.size() <= 120000 &&
+        data.hire_date is string && data.hire_date.size() <= 32 &&
+        data.active is bool &&
+        data.salary_usd is number && data.salary_usd >= 0 &&
+        data.pay_frequency in ['semanal', 'quincenal', 'mensual'] &&
+        data.rest_days is list && data.rest_days.size() <= 7 &&
+        (data.rest_days.size() == 0 || data.rest_days[0] is string) &&
+        data.loans is list && data.loans.size() <= 120 &&
+        (data.loans.size() == 0 || data.loans[0] is map) &&
+        data.credits is list && data.credits.size() <= 120 &&
+        (data.credits.size() == 0 || data.credits[0] is map) &&
+        data.absences is list && data.absences.size() <= 200 &&
+        (data.absences.size() == 0 || data.absences[0] is map) &&
+        data.notes is string && data.notes.size() <= 4000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Match Rules
+    // -------------------------------------------------------------------------
+
+    match /test/{docId} {
+      allow get: if isSignedIn() && docId == 'connection';
+      allow list, write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && ((isOwner(userId) || isActiveMember()) || isUidOwner(userId));
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isBootstrapAdmin() && isOwner(userId) && incoming().active == true && incoming().role == 'admin') ||
+          (isOwner(userId) && incoming().active == true && hasMatchingInvite(incoming().role)) ||
+          (isOwner(userId) && incoming().active == false && incoming().role == 'empleado') ||
+          (isUidOwner(userId) && incoming().active == false && incoming().role == 'empleado')
+        );
+
+      allow update: if isSignedIn() && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['active', 'role', 'display_name', 'updatedAt']) &&
+            !(userId == request.auth.uid && incoming().active == false)
+          ) ||
+          (isOwner(userId) &&
+            existing().active == false &&
+            incoming().active == true &&
+            hasMatchingInvite(incoming().role) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['active', 'role', 'display_name', 'updatedAt'])
+          ) ||
+          ((isOwner(userId) || isUidOwner(userId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['display_name', 'updatedAt']) &&
+            incoming().active == existing().active &&
+            incoming().role == existing().role
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId) && (userId != request.auth.uid || !isBootstrapAdmin());
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'contact' &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          ((isOwner(userId) || isAdmin()) || isUidOwner(userId));
+        allow list: if false;
+        allow create: if isValidId(userId) && isValidId(docId) && docId == 'contact' &&
+          ((isOwner(userId) || isAdmin()) || isUidOwner(userId)) &&
+          isValidUserPrivateContact(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (exists(/databases/$(database)/documents/users/$(userId)) || existsAfter(/databases/$(database)/documents/users/$(userId)));
+        allow update: if isValidId(userId) && isValidId(docId) && docId == 'contact' &&
+          ((isOwner(userId) || isAdmin()) || isUidOwner(userId)) &&
+          isValidUserPrivateContact(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+      }
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && ((isOwner(userId) || isAdmin()) || isUidOwner(userId));
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(userId) &&
+        isValidAdminMarker(incoming(), userId) &&
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          (isBootstrapAdmin() && isOwner(userId)) ||
+          (isOwner(userId) && hasMatchingInvite('admin'))
+        );
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId) && (userId != request.auth.uid || !isBootstrapAdmin());
+    }
+
+    match /memberInvites/{inviteId} {
+      allow get: if hasVerifiedEmail() && isValidId(inviteId) && (
+        isAdmin() ||
+        inviteId == inviteKey()
+      );
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(inviteId) &&
+        isValidMemberInvite(incoming(), inviteId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(inviteId) &&
+        isValidMemberInvite(incoming(), inviteId) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['display_name', 'role', 'updatedAt']);
+      allow delete: if hasVerifiedEmail() && isValidId(inviteId) && (
+        isAdmin() ||
+        inviteId == inviteKey()
+      );
+    }
+
+    match /settings/{settingId} {
+      allow get: if isActiveMember() && settingId == 'main';
+      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow create: if isAdmin() && settingId == 'main' &&
+        isValidSettings(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && settingId == 'main' &&
+        isValidSettings(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().bizId == existing().bizId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'company_name', 'rif', 'phone', 'address',
+          'rate', 'rate_source', 'rate_updated_at',
+          'price_list_note', 'seeded', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /counters/{counterId} {
+      allow get: if isActiveMember() && counterId == 'docs';
+      allow list: if false;
+      allow create: if isActiveMember() && counterId == 'docs' &&
+        isValidCounterDoc(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isActiveMember() && counterId == 'docs' &&
+        isValidCounterDoc(incoming()) &&
+        incoming().bizId == existing().bizId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['cotizacion', 'updatedAt']) &&
+            incoming().cotizacion == existing().cotizacion + 1) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['pedido', 'updatedAt']) &&
+            incoming().pedido == existing().pedido + 1) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['factura', 'updatedAt']) &&
+            incoming().factura == existing().factura + 1) ||
+          (isAdminOrEmpleado() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['compra', 'updatedAt']) &&
+            incoming().compra == existing().compra + 1)
+        );
+      allow delete: if isAdmin() && counterId == 'docs';
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isActiveMember() && isValidId(categoryId);
+      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow create: if isAdminOrEmpleado() && isValidId(categoryId) &&
+        isValidCategory(incoming(), categoryId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdminOrEmpleado() && isValidId(categoryId) &&
+        isValidCategory(incoming(), categoryId) &&
+        incoming().id == existing().id &&
+        incoming().bizId == existing().bizId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sort', 'image_key', 'image_url', 'updatedAt']);
+      allow delete: if isAdminOrEmpleado() && isValidId(categoryId);
+    }
+
+    match /products/{productId} {
+      allow get: if isActiveMember() && isValidId(productId);
+      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow create: if isAdminOrEmpleado() && isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().category_id == null || exists(/databases/$(database)/documents/categories/$(incoming().category_id)) || existsAfter(/databases/$(database)/documents/categories/$(incoming().category_id)));
+      allow update: if isActiveMember() && isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().id == existing().id &&
+        incoming().bizId == existing().bizId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isAdminOrEmpleado() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'code', 'name', 'category_id', 'unit',
+              'cost', 'price_detal', 'price_mayor',
+              'stock', 'min_stock', 'active', 'presentations', 'updatedAt'
+            ])
+          ) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt'])
+        );
+      allow delete: if isAdminOrEmpleado() && isValidId(productId);
+    }
+
+    match /clients/{clientId} {
+      allow get: if isActiveMember() && isValidId(clientId);
+      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow create: if isAdminOrEmpleado() && isValidId(clientId) &&
+        isValidClient(incoming(), clientId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdminOrEmpleado() && isValidId(clientId) &&
+        isValidClient(incoming(), clientId) &&
+        incoming().id == existing().id &&
+        incoming().bizId == existing().bizId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'rif', 'phone', 'address', 'kind', 'credit_limit', 'credit_days', 'active', 'updatedAt'
+        ]);
+      allow delete: if isAdminOrEmpleado() && isValidId(clientId);
+    }
+
+    match /suppliers/{supplierId} {
+      allow get: if isActiveMember() && isValidId(supplierId);
+      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow create: if isAdminOrEmpleado() && isValidId(supplierId) &&
+        isValidSupplier(incoming(), supplierId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdminOrEmpleado() && isValidId(supplierId) &&
+        isValidSupplier(incoming(), supplierId) &&
+        incoming().id == existing().id &&
+        incoming().bizId == existing().bizId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'rif', 'phone', 'address', 'updatedAt']);
+      allow delete: if isAdminOrEmpleado() && isValidId(supplierId);
+    }
+
+    match /sales_docs/{docId} {
+      allow get: if isActiveMember() && isValidId(docId);
+      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow create: if isActiveMember() && isValidId(docId) &&
+        isValidSalesDoc(incoming(), docId) &&
+        incoming().created_by == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().client_id == null || exists(/databases/$(database)/documents/clients/$(incoming().client_id)) || existsAfter(/databases/$(database)/documents/clients/$(incoming().client_id))) &&
+        (incoming().source_id == null || exists(/databases/$(database)/documents/sales_docs/$(incoming().source_id)));
+      allow update: if isActiveMember() && isValidId(docId) &&
+        isValidSalesDoc(incoming(), docId) &&
+        incoming().id == existing().id &&
+        incoming().bizId == existing().bizId &&
+        incoming().created_by == existing().created_by &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isAdminOrEmpleado() &&
+            existing().status != 'anulada' &&
+            existing().status != 'cancelada' &&
+            existing().status != 'cancelado' &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['paid_usd', 'status', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'client_id', 'client_name', 'price_kind', 'items',
+                'total_usd', 'paid_usd', 'status', 'note', 'rate', 'updatedAt'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['note', 'updatedAt'])
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isActiveMember() && isValidId(paymentId);
+      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow create: if isActiveMember() && isValidId(paymentId) &&
+        isValidPayment(incoming(), paymentId) &&
+        incoming().created_by == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (exists(/databases/$(database)/documents/sales_docs/$(incoming().doc_id)) || existsAfter(/databases/$(database)/documents/sales_docs/$(incoming().doc_id)));
+      allow update: if false;
+      allow delete: if isAdminOrEmpleado() && isValidId(paymentId);
+    }
+
+    match /purchases/{purchaseId} {
+      allow get: if isActiveMember() && isValidId(purchaseId);
+      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow create: if isAdminOrEmpleado() && isValidId(purchaseId) &&
+        isValidPurchase(incoming(), purchaseId) &&
+        incoming().created_by == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().supplier_id == null || exists(/databases/$(database)/documents/suppliers/$(incoming().supplier_id)) || existsAfter(/databases/$(database)/documents/suppliers/$(incoming().supplier_id)));
+      allow update: if isAdminOrEmpleado() && isValidId(purchaseId) &&
+        isValidPurchase(incoming(), purchaseId) &&
+        incoming().id == existing().id &&
+        incoming().bizId == existing().bizId &&
+        incoming().created_by == existing().created_by &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().status != 'anulada' && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['paid_usd', 'payment_type', 'note', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ))
+        );
+      allow delete: if isAdmin() && isValidId(purchaseId);
+    }
+
+    match /stock_movements/{movementId} {
+      allow get: if isActiveMember() && isValidId(movementId);
+      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow create: if isActiveMember() && isValidId(movementId) &&
+        isValidStockMovement(incoming(), movementId) &&
+        incoming().created_by == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (exists(/databases/$(database)/documents/products/$(incoming().product_id)) || existsAfter(/databases/$(database)/documents/products/$(incoming().product_id)));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(movementId);
+    }
+
+    match /cash_closings/{dayId} {
+      allow get: if isActiveMember() && isValidId(dayId);
+      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow create: if isAdminOrEmpleado() && isValidId(dayId) &&
+        isValidCashClosing(incoming(), dayId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdminOrEmpleado() && isValidId(dayId) &&
+        isValidCashClosing(incoming(), dayId) &&
+        incoming().id == existing().id &&
+        incoming().bizId == existing().bizId &&
+        incoming().day == existing().day &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'opening_usd', 'opening_bs', 'counted_usd', 'counted_bs',
+          'pos_batch', 'pos_amount_bs', 'note', 'closed_by', 'closed_at', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(dayId);
+    }
+
+    match /employees/{employeeId} {
+      allow get: if isAdminOrEmpleado() && isValidId(employeeId);
+      allow list: if isAdminOrEmpleado() && resource.data.bizId == 'el-nonno';
+      allow create: if isAdminOrEmpleado() && isValidId(employeeId) &&
+        isValidEmployee(incoming(), employeeId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdminOrEmpleado() && isValidId(employeeId) &&
+        isValidEmployee(incoming(), employeeId) &&
+        incoming().id == existing().id &&
+        incoming().bizId == existing().bizId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'user_id', 'name', 'cedula', 'role_title',
+          'phone', 'email', 'address', 'photo', 'hire_date', 'active',
+          'salary_usd', 'pay_frequency', 'rest_days', 'loans', 'credits',
+          'absences', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(employeeId);
+    }
+  }
+}

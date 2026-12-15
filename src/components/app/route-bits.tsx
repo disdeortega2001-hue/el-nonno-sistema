@@ -1,18 +1,30 @@
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { meQuery } from "@/lib/db";
 
-/** Prime several queries before a page renders. */
-export function ensureAll(qc: QueryClient, queries: readonly { queryKey: readonly unknown[] }[]) {
-  return Promise.all(queries.map((q) => qc.ensureQueryData(q as never))).then(() => undefined);
+/** Prime several queries before a page renders, waiting for active profile bootstrap first. */
+export async function ensureAll(
+  qc: QueryClient,
+  queries: readonly { queryKey: readonly unknown[] }[],
+) {
+  const me = await qc.ensureQueryData(meQuery);
+  if (!me || !me.profile?.active) return undefined;
+  await Promise.all(queries.map((q) => qc.ensureQueryData(q as never)));
+  return undefined;
 }
 
 export function RouteError({ error }: ErrorComponentProps) {
   const router = useRouter();
   return (
-    <div role="alert" className="mx-auto max-w-md rounded-xl border bg-card p-6 text-center shadow-card">
+    <div
+      role="alert"
+      className="mx-auto max-w-md rounded-xl border bg-card p-6 text-center shadow-card"
+    >
       <p className="section-title">No se pudo cargar</p>
-      <p className="mt-2 text-sm text-muted-foreground">{error instanceof Error ? error.message : String(error)}</p>
+      <p className="mt-2 text-sm text-muted-foreground">
+        {error instanceof Error ? error.message : String(error)}
+      </p>
       <Button className="mt-4" variant="accent" onClick={() => router.invalidate()}>
         Reintentar
       </Button>

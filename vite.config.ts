@@ -7,22 +7,31 @@
 // the build fails. Never add compression (compressPublicAssets, vite-plugin-compression):
 // hosting already compresses at the edge.
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
+import type { ConfigEnv } from "vite";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
-export default defineConfig({
-  tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-    // nitro/vite builds from this
-    server: { entry: "server" },
-  },
-  nitro: {
-    preset: "node-server",
-  },
-  vite: {
-    server: {
-      host: "0.0.0.0",
-      port: 3000,
-      allowedHosts: true,
+export default async (env: ConfigEnv) => {
+  if (env.command === "build" && env.mode !== "development") {
+    process.env["NODE_ENV"] = "production";
+  }
+
+  const factory = defineConfig({
+    tanstackStart: {
+      // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
+      // nitro/vite builds from this
+      server: { entry: "server" },
     },
-  },
-});
+    nitro: {
+      preset: process.env["VERCEL"] ? "vercel" : "node-server",
+    },
+    vite: {
+      server: {
+        host: "0.0.0.0",
+        port: 3000,
+        allowedHosts: true,
+      },
+    },
+  });
+
+  return factory(env);
+};

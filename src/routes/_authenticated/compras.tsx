@@ -6,13 +6,21 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { EmptyState, PageHeader, Segmented, StatCard, StatusBadge } from "@/components/app/ui-bits";
 import { ensureAll, pageHead, RouteError, RouteNotFound } from "@/components/app/route-bits";
 import { ConfirmButton } from "@/components/app/ConfirmButton";
 import { SupplierFormDialog } from "@/components/app/SupplierFormDialog";
+import { Switch } from "@/components/ui/switch";
 import {
   api,
+  meQuery,
   purchasesQuery,
   settingsQuery,
   suppliersQuery,
@@ -20,14 +28,26 @@ import {
   type Purchase,
   type Supplier,
 } from "@/lib/db";
-import { fmtBs, fmtDate, fmtDateTime, fmtNum, fmtQty, fmtUsd, localDay, parseAmount, round2, usdToBs } from "@/lib/format";
-import { unpackSupplier } from "@/lib/meta";
+import {
+  fmtBs,
+  fmtDate,
+  fmtDateTime,
+  fmtNum,
+  fmtQty,
+  fmtUsd,
+  localDay,
+  parseAmount,
+  round2,
+  usdToBs,
+} from "@/lib/format";
+import { unpackPurchaseNote, unpackSupplier } from "@/lib/meta";
 import { escapeHtml, printHtml } from "@/lib/print";
 import logo from "@/assets/nonno-logo.webp";
 
 export const Route = createFileRoute("/_authenticated/compras")({
   head: () => pageHead("Compras", "Mercancía que llegó de los proveedores."),
-  loader: ({ context }) => ensureAll(context.queryClient, [settingsQuery, purchasesQuery, suppliersQuery]),
+  loader: ({ context }) =>
+    ensureAll(context.queryClient, [settingsQuery, purchasesQuery, suppliersQuery, meQuery]),
   component: Compras,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
@@ -37,6 +57,7 @@ function Compras() {
   const { data: settings } = useSuspenseQuery(settingsQuery);
   const { data: purchases } = useSuspenseQuery(purchasesQuery);
   const { data: suppliers } = useSuspenseQuery(suppliersQuery);
+  const { data: me } = useSuspenseQuery(meQuery);
   const rate = Number(settings.rate);
 
   const [tab, setTab] = useState<"compras" | "proveedores">("compras");
@@ -47,15 +68,22 @@ function Compras() {
 
   const [payingPurchase, setPayingPurchase] = useState<Purchase | null>(null);
   const [payAmount, setPayAmount] = useState("");
+  const [deductCash, setDeductCash] = useState(false);
+  const [cashCurrency, setCashCurrency] = useState<"usd" | "bs">("usd");
 
   const voidPurchase = useDbMutation(api.voidPurchase);
-  const payPurchase = useDbMutation(api.payPurchase);
+  const payPurchase = useDbMutation(api.addPurchasePayment);
   const deleteSupplier = useDbMutation((id: string) => api.remove("suppliers", id));
 
   const month = localDay().slice(0, 7);
-  const activePurchases = useMemo(() => purchases.filter((p) => p.status !== "anulada"), [purchases]);
+  const activePurchases = useMemo(
+    () => purchases.filter((p) => p.status !== "anulada"),
+    [purchases],
+  );
   const monthTotal = round2(
-    activePurchases.filter((p) => localDay(p.created_at).startsWith(month)).reduce((s, p) => s + Number(p.total_usd), 0),
+    activePurchases
+      .filter((p) => localDay(p.created_at).startsWith(month))
+      .reduce((s, p) => s + Number(p.total_usd), 0),
   );
   const pendingPay = round2(
     activePurchases.reduce((s, p) => s + Math.max(0, Number(p.total_usd) - Number(p.paid_usd)), 0),
@@ -65,7 +93,8 @@ function Compras() {
     const s = q.trim().toLowerCase();
     return purchases.filter(
       (p) =>
-        (statusFilter === "all" || (statusFilter === "anulada" ? p.status === "anulada" : p.status !== "anulada")) &&
+        (statusFilter === "all" ||
+          (statusFilter === "anulada" ? p.status === "anulada" : p.status !== "anulada")) &&
         (!s ||
           p.number.toLowerCase().includes(s) ||
           p.invoice_no.toLowerCase().includes(s) ||
@@ -86,28 +115,43 @@ function Compras() {
   }, [suppliers, q]);
 
   const openPurchase = purchases.find((p) => p.id === openId) ?? null;
-  const openPurchasePending = openPurchase ? round2(Math.max(0, Number(openPurchase.total_usd) - Number(openPurchase.paid_usd))) : 0;
+  const openPurchasePending = openPurchase
+    ? round2(Math.max(0, Number(openPurchase.total_usd) - Number(openPurchase.paid_usd)))
+    : 0;
 
   function openPayModal(p: Purchase) {
     const owed = round2(Math.max(0, Number(p.total_usd) - Number(p.paid_usd)));
     setPayingPurchase(p);
     setPayAmount(fmtNum(owed));
+    setDeductCash(false);
+    setCashCurrency("usd");
   }
 
   async function submitPurchasePayment(e: FormEvent) {
     e.preventDefault();
     if (!payingPurchase) return;
-    const owed = round2(Math.max(0, Number(payingPurchase.total_usd) - Number(payingPurchase.paid_usd)));
+    const owed = round2(
+      Math.max(0, Number(payingPurchase.total_usd) - Number(payingPurchase.paid_usd)),
+    );
     const abono = round2(parseAmount(payAmount));
     if (abono <= 0 || abono > owed + 0.01) {
       toast.error(`Ingresa un monto válido (máximo ${fmtUsd(owed)}).`);
       return;
     }
-    const nextPaid = round2(Math.min(Number(payingPurchase.total_usd), Number(payingPurchase.paid_usd) + abono));
-    const nextType = nextPaid >= Number(payingPurchase.total_usd) - 0.01 ? "contado" : "abono";
+    const settled =
+      round2(Number(payingPurchase.paid_usd) + abono) >= Number(payingPurchase.total_usd) - 0.01;
+    const byName = me?.profile?.display_name || me?.email || "";
     try {
-      await payPurchase.mutateAsync({ id: payingPurchase.id, paidUsd: nextPaid, paymentType: nextType });
-      toast.success(nextType === "contado" ? "Compra pagada en su totalidad" : "Abono registrado");
+      await payPurchase.mutateAsync({
+        purchase: payingPurchase,
+        amountUsd: abono,
+        amountBs: round2(abono * (rate || 1)),
+        method: deductCash && cashCurrency === "bs" ? "bolivares" : "divisas",
+        ...(byName ? { by: byName } : {}),
+        deductFromCash: deductCash,
+        rate,
+      });
+      toast.success(settled ? "Compra pagada en su totalidad" : "Abono registrado");
       setPayingPurchase(null);
     } catch (err) {
       toast.error((err as Error).message);
@@ -116,6 +160,7 @@ function Compras() {
 
   function printPurchase(p: Purchase) {
     const logoUrl = new URL(logo, window.location.origin).href;
+    const { note: cleanNote, meta: pMeta } = unpackPurchaseNote(p.note);
     const rows = (p.items ?? [])
       .map(
         (it) =>
@@ -130,23 +175,35 @@ function Compras() {
        <p><b>Proveedor:</b> ${escapeHtml(p.supplier_name)} · <b>Factura:</b> ${escapeHtml(p.invoice_no || "—")} · <b>Control:</b> ${escapeHtml(p.control_no || "—")}</p>
        <table><thead><tr><th>Código</th><th>Producto</th><th class="r">Cant.</th><th class="r">Costo</th><th class="r">Total</th></tr></thead><tbody>${rows}</tbody></table>
        <p class="r tot">Total ${fmtUsd(p.total_usd)}</p>
-       <p class="r muted">Pagado ${fmtUsd(p.paid_usd)} · ${fmtBs(usdToBs(Number(p.total_usd), Number(p.rate)))}</p>
-       ${p.note ? `<p><b>Nota:</b> ${escapeHtml(p.note)}</p>` : ""}`,
+       <p class="r muted">Pagado ${fmtUsd(p.paid_usd)} · ${fmtBs(usdToBs(Number(p.total_usd), Number(p.rate)))}${pMeta.dueDate ? ` · Vence ${fmtDate(pMeta.dueDate + "T12:00:00")}` : ""}</p>
+       ${cleanNote ? `<p><b>Nota:</b> ${escapeHtml(cleanNote)}</p>` : ""}`,
     );
   }
 
   return (
     <div className="space-y-5">
       <PageHeader
+        icon={Truck}
+        iconTone="amber"
         title="Compras"
         subtitle="Facturas de proveedores, entrada de mercancía al inventario y directorio de proveedores."
         actions={
           tab === "compras" ? (
-            <Button variant="accent" asChild>
-              <Link to="/compras/nueva">
-                <Plus className="h-4 w-4" /> Registrar compra
-              </Link>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {pendingPay > 0.01 && (
+                <Button variant="outline" asChild>
+                  <Link to="/por-pagar">
+                    <HandCoins className="h-4 w-4 text-warning" /> Cuentas por pagar (
+                    {fmtUsd(pendingPay)})
+                  </Link>
+                </Button>
+              )}
+              <Button variant="accent" asChild>
+                <Link to="/compras/nueva">
+                  <Plus className="h-4 w-4" /> Registrar compra
+                </Link>
+              </Button>
+            </div>
           ) : (
             <Button variant="accent" onClick={() => setEditingSup("new")}>
               <Plus className="h-4 w-4" /> Nuevo proveedor
@@ -156,9 +213,23 @@ function Compras() {
       />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatCard tone="panel" label="Compras del mes" value={fmtUsd(monthTotal)} hint={fmtBs(usdToBs(monthTotal, rate))} />
-        <StatCard tone={pendingPay > 0 ? "warning" : "default"} label="Por pagar a proveedores" value={fmtUsd(pendingPay)} hint="Saldo pendiente de compras" />
-        <StatCard label="Proveedores" value={String(suppliers.length)} hint={`${activePurchases.length} compras registradas`} />
+        <StatCard
+          tone="panel"
+          label="Compras del mes"
+          value={fmtUsd(monthTotal)}
+          hint={fmtBs(usdToBs(monthTotal, rate))}
+        />
+        <StatCard
+          tone={pendingPay > 0 ? "warning" : "default"}
+          label="Por pagar a proveedores"
+          value={fmtUsd(pendingPay)}
+          hint="Saldo pendiente de compras"
+        />
+        <StatCard
+          label="Proveedores"
+          value={String(suppliers.length)}
+          hint={`${activePurchases.length} compras registradas`}
+        />
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -170,12 +241,16 @@ function Compras() {
             { value: "proveedores", label: `Proveedores (${suppliers.length})` },
           ]}
         />
-        <div className="relative min-w-56 flex-1">
+        <div className="relative min-w-0 w-full sm:min-w-52 sm:flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={tab === "compras" ? "Buscar por número, factura o proveedor…" : "Buscar proveedor por nombre, RIF, contacto o rubro…"}
+            placeholder={
+              tab === "compras"
+                ? "Buscar por número, factura o proveedor…"
+                : "Buscar proveedor por nombre, RIF, contacto o rubro…"
+            }
             className="pl-9"
           />
         </div>
@@ -214,18 +289,47 @@ function Compras() {
               <tbody>
                 {filteredPurchases.map((p) => {
                   const pending = round2(Math.max(0, Number(p.total_usd) - Number(p.paid_usd)));
+                  const { meta: pMeta } = unpackPurchaseNote(p.note);
+                  const late =
+                    p.status !== "anulada" &&
+                    pending > 0.01 &&
+                    pMeta.dueDate &&
+                    pMeta.dueDate < localDay();
                   return (
-                    <tr key={p.id} onClick={() => setOpenId(p.id)} className="cursor-pointer border-t hover:bg-muted/50">
+                    <tr
+                      key={p.id}
+                      onClick={() => setOpenId(p.id)}
+                      className="cursor-pointer border-t hover:bg-muted/50"
+                    >
                       <td className="px-4 py-2.5 font-semibold">{p.number}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{fmtDate(p.invoice_date + "T12:00:00")}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground">
+                        <p>{fmtDate(p.invoice_date + "T12:00:00")}</p>
+                        {p.status !== "anulada" && pending > 0.01 && pMeta.dueDate && (
+                          <p
+                            className={
+                              late
+                                ? "text-[11px] font-semibold text-destructive"
+                                : "text-[11px] text-muted-foreground"
+                            }
+                          >
+                            {late ? "Venció" : "Vence"} {fmtDate(pMeta.dueDate + "T12:00:00")}
+                          </p>
+                        )}
+                      </td>
                       <td className="px-4 py-2.5 font-medium">{p.supplier_name}</td>
                       <td className="px-4 py-2.5 text-muted-foreground">{p.invoice_no || "—"}</td>
-                      <td className="px-4 py-2.5"><StatusBadge status={p.status} /></td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular">{fmtUsd(p.total_usd)}</td>
+                      <td className="px-4 py-2.5">
+                        <StatusBadge status={p.status} />
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular">
+                        {fmtUsd(p.total_usd)}
+                      </td>
                       <td className="px-4 py-2.5 text-right tabular">
                         <span className="text-muted-foreground">{fmtUsd(p.paid_usd)}</span>
                         {p.status !== "anulada" && pending > 0.01 && (
-                          <p className="text-[11px] font-semibold text-warning">Debe {fmtUsd(pending)}</p>
+                          <p className="text-[11px] font-semibold text-warning">
+                            Debe {fmtUsd(pending)}
+                          </p>
                         )}
                       </td>
                     </tr>
@@ -258,13 +362,17 @@ function Compras() {
                   <tr key={s.id} className="border-t hover:bg-muted/40">
                     <td className="px-4 py-2.5">
                       <p className="font-semibold">{s.name}</p>
-                      {parsed.meta.notes && <p className="text-xs text-muted-foreground">{parsed.meta.notes}</p>}
+                      {parsed.meta.notes && (
+                        <p className="text-xs text-muted-foreground">{parsed.meta.notes}</p>
+                      )}
                     </td>
                     <td className="px-4 py-2.5 text-muted-foreground">{s.rif || "—"}</td>
                     <td className="px-4 py-2.5 text-muted-foreground">
                       <p>{s.phone || "—"}</p>
                       {(parsed.meta.contact || parsed.meta.email) && (
-                        <p className="text-xs">{[parsed.meta.contact, parsed.meta.email].filter(Boolean).join(" · ")}</p>
+                        <p className="text-xs">
+                          {[parsed.meta.contact, parsed.meta.email].filter(Boolean).join(" · ")}
+                        </p>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-muted-foreground">
@@ -273,7 +381,12 @@ function Compras() {
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <div className="inline-flex gap-1">
-                        <Button variant="ghost" size="icon" onClick={() => setEditingSup(s)} aria-label="Editar">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setEditingSup(s)}
+                          aria-label="Editar"
+                        >
                           <Pencil className="h-4 w-4" />
                         </Button>
                         <ConfirmButton
@@ -321,7 +434,9 @@ function Compras() {
                 </div>
                 <div>
                   <p className="eyebrow text-muted-foreground">Factura / Control</p>
-                  <p className="font-semibold">{openPurchase.invoice_no || "—"} / {openPurchase.control_no || "—"}</p>
+                  <p className="font-semibold">
+                    {openPurchase.invoice_no || "—"} / {openPurchase.control_no || "—"}
+                  </p>
                 </div>
                 <div>
                   <p className="eyebrow text-muted-foreground">Fecha</p>
@@ -350,7 +465,9 @@ function Compras() {
                         </td>
                         <td className="px-3 py-2 text-right tabular">{fmtQty(it.packs)}</td>
                         <td className="px-3 py-2 text-right tabular">{fmtUsd(it.cost_per_pack)}</td>
-                        <td className="px-3 py-2 text-right font-semibold tabular">{fmtUsd(Number(it.packs) * Number(it.cost_per_pack))}</td>
+                        <td className="px-3 py-2 text-right font-semibold tabular">
+                          {fmtUsd(Number(it.packs) * Number(it.cost_per_pack))}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -359,7 +476,9 @@ function Compras() {
               <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl bg-gradient-panel p-4 text-panel-foreground">
                 <div>
                   <p className="eyebrow text-panel-muted">Total compra</p>
-                  <p className="font-display text-3xl font-extrabold text-accent tabular">{fmtUsd(openPurchase.total_usd)}</p>
+                  <p className="font-display text-3xl font-extrabold text-accent tabular">
+                    {fmtUsd(openPurchase.total_usd)}
+                  </p>
                 </div>
                 <div className="text-right text-sm">
                   <p className="capitalize">{openPurchase.payment_type}</p>
@@ -369,7 +488,47 @@ function Compras() {
                   </p>
                 </div>
               </div>
-              {openPurchase.note && <p className="text-sm"><b>Nota:</b> {openPurchase.note}</p>}
+              {(() => {
+                const { note: cleanNote, meta: openMeta } = unpackPurchaseNote(openPurchase.note);
+                return (
+                  <>
+                    {openMeta.dueDate && openPurchasePending > 0.01 && (
+                      <p className="text-xs text-muted-foreground">
+                        Fecha límite de pago:{" "}
+                        <b
+                          className={
+                            openMeta.dueDate < localDay() ? "text-destructive" : "text-foreground"
+                          }
+                        >
+                          {fmtDate(openMeta.dueDate + "T12:00:00")}
+                        </b>
+                      </p>
+                    )}
+                    {openMeta.payments && openMeta.payments.length > 0 && (
+                      <div>
+                        <p className="eyebrow mb-1 text-muted-foreground">Historial de pagos</p>
+                        <ul className="divide-y rounded-lg border text-xs">
+                          {openMeta.payments.map((pm, idx) => (
+                            <li key={idx} className="flex items-center justify-between px-3 py-2">
+                              <span>
+                                <b>{fmtDateTime(pm.at)}</b>
+                                {pm.reference ? ` · Ref. ${pm.reference}` : ""}
+                                {pm.by ? ` · ${pm.by}` : ""}
+                              </span>
+                              <span className="font-semibold tabular">{fmtUsd(pm.amount_usd)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {cleanNote && (
+                      <p className="text-sm">
+                        <b>Nota:</b> {cleanNote}
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
               <DialogFooter className="flex-wrap gap-2">
                 <Button variant="outline" onClick={() => printPurchase(openPurchase)}>
                   <Printer className="h-4 w-4" /> Imprimir
@@ -415,14 +574,43 @@ function Compras() {
             <form onSubmit={submitPurchasePayment} className="space-y-4">
               <p className="text-sm text-muted-foreground">
                 {payingPurchase.number} · {payingPurchase.supplier_name} · Saldo pendiente:{" "}
-                <b className="text-foreground tabular">{fmtUsd(Number(payingPurchase.total_usd) - Number(payingPurchase.paid_usd))}</b>
+                <b className="text-foreground tabular">
+                  {fmtUsd(Number(payingPurchase.total_usd) - Number(payingPurchase.paid_usd))}
+                </b>
               </p>
               <div className="space-y-1">
                 <Label htmlFor="paySupAmt">Monto a abonar ($)</Label>
-                <Input id="paySupAmt" required inputMode="decimal" className="tabular" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
+                <Input
+                  id="paySupAmt"
+                  required
+                  inputMode="decimal"
+                  className="tabular"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="supDeduct" className="text-xs font-semibold">
+                    Descontar de la caja de hoy
+                  </Label>
+                  <Switch id="supDeduct" checked={deductCash} onCheckedChange={setDeductCash} />
+                </div>
+                {deductCash && (
+                  <Segmented<"usd" | "bs">
+                    value={cashCurrency}
+                    onChange={setCashCurrency}
+                    options={[
+                      { value: "usd", label: "Divisas ($)" },
+                      { value: "bs", label: "Efectivo (Bs)" },
+                    ]}
+                  />
+                )}
               </div>
               <DialogFooter>
-                <Button type="button" variant="ghost" onClick={() => setPayingPurchase(null)}>Cancelar</Button>
+                <Button type="button" variant="ghost" onClick={() => setPayingPurchase(null)}>
+                  Cancelar
+                </Button>
                 <Button type="submit" variant="success" disabled={payPurchase.isPending}>
                   {payPurchase.isPending ? "Guardando…" : "Guardar pago"}
                 </Button>

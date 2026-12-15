@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "El Nonno — Sistema de Ventas",
+  "short_name": "El Nonno",
+  "description": "Ventas, inventario, caja y cuentas por cobrar de Inversiones El Nonno, C.A.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#181a1f",
+  "background_color": "#181a1f",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

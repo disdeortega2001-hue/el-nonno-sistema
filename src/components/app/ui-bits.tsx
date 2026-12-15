@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
+import { IconBadge, type IconTone } from "@/components/app/ModernIcons";
 import { cn } from "@/lib/utils";
 import { DOC_STATUS } from "@/lib/db";
 
@@ -7,24 +8,39 @@ export function PageHeader({
   title,
   subtitle,
   actions,
+  icon,
+  iconTone = "navy",
 }: {
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
+  icon?: ComponentType<{ className?: string; strokeWidth?: number }>;
+  iconTone?: IconTone;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="page-title">{title}</h1>
-        {subtitle && <p className="mt-1.5 text-sm text-muted-foreground">{subtitle}</p>}
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-6 sm:gap-4">
+      <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
+        {icon && (
+          <IconBadge icon={icon} tone={iconTone} size="lg" className="hidden sm:inline-flex" />
+        )}
+        <div className="min-w-0">
+          <h1 className="page-title break-words">{title}</h1>
+          {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
+        </div>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
 /** White card used for page sections. */
-export function Panel({ title, description, actions, children, className }: {
+export function Panel({
+  title,
+  description,
+  actions,
+  children,
+  className,
+}: {
   title?: string;
   description?: ReactNode;
   actions?: ReactNode;
@@ -32,14 +48,14 @@ export function Panel({ title, description, actions, children, className }: {
   className?: string;
 }) {
   return (
-    <section className={cn("rounded-xl border bg-card p-5 shadow-card", className)}>
+    <section className={cn("min-w-0 rounded-2xl border bg-card p-4 shadow-card sm:p-5", className)}>
       {(title || actions) && (
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0 flex-1">
             {title && <h2 className="section-title">{title}</h2>}
             {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
           </div>
-          {actions}
+          {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
         </div>
       )}
       {children}
@@ -75,14 +91,53 @@ export function StatCard({
     warning: "text-warning",
     danger: "text-destructive",
   }[tone];
+  const iconBadgeCls = {
+    default: "bg-primary/8 text-primary ring-primary/12",
+    panel: "bg-accent/20 text-accent ring-accent/30",
+    success: "bg-success-soft text-success ring-success/20",
+    warning: "bg-warning-soft text-warning ring-warning/25",
+    danger: "bg-danger-soft text-destructive ring-destructive/20",
+  }[tone];
   return (
-    <div className={cn("rounded-xl border p-4 shadow-card", toneCls)}>
-      <div className="flex items-center justify-between gap-2">
-        <p className={cn("eyebrow", tone === "panel" ? "text-panel-muted" : "text-muted-foreground")}>{label}</p>
-        {icon && <span className={tone === "panel" ? "text-panel-muted" : "text-muted-foreground"}>{icon}</span>}
+    <div className={cn("min-w-0 rounded-2xl border p-4 shadow-card", toneCls)}>
+      <div className="flex items-start justify-between gap-2">
+        <p
+          className={cn(
+            "eyebrow leading-tight",
+            tone === "panel" ? "text-panel-muted" : "text-muted-foreground",
+          )}
+        >
+          {label}
+        </p>
+        {icon && (
+          <span
+            className={cn(
+              "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
+              iconBadgeCls,
+            )}
+          >
+            {icon}
+          </span>
+        )}
       </div>
-      <p className={cn("mt-1 font-display text-3xl font-extrabold tabular", valueCls)}>{value}</p>
-      {hint && <p className={cn("mt-0.5 text-xs", tone === "panel" ? "text-panel-muted" : "text-muted-foreground")}>{hint}</p>}
+      <p
+        className={cn(
+          "mt-1.5 break-words font-display text-xl font-extrabold leading-tight tabular sm:text-2xl xl:text-[1.75rem]",
+          valueCls,
+        )}
+      >
+        {value}
+      </p>
+      {hint && (
+        <p
+          className={cn(
+            "mt-1 text-xs leading-snug",
+            tone === "panel" ? "text-panel-muted" : "text-muted-foreground",
+          )}
+        >
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
@@ -92,12 +147,34 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge variant={s.tone}>{s.label}</Badge>;
 }
 
-export function EmptyState({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
+export function EmptyState({
+  icon,
+  title,
+  action,
+  className,
+  children,
+}: {
+  icon?: ReactNode;
+  title: string;
+  action?: ReactNode;
+  className?: string;
+  children?: ReactNode;
+}) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-muted/40 px-6 py-12 text-center">
-      {icon && <div className="mb-3 text-muted-foreground">{icon}</div>}
-      <p className="font-semibold">{title}</p>
-      {children && <div className="mt-1 text-sm text-muted-foreground">{children}</div>}
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center rounded-2xl border border-dashed bg-muted/35 px-6 py-12 text-center",
+        className,
+      )}
+    >
+      {icon && (
+        <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-card text-primary shadow-card ring-1 ring-inset ring-border">
+          {icon}
+        </div>
+      )}
+      <p className="font-semibold text-foreground">{title}</p>
+      {children && <div className="mt-1 max-w-md text-sm text-muted-foreground">{children}</div>}
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
 }
@@ -115,15 +192,22 @@ export function Segmented<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={cn("inline-flex rounded-lg border bg-muted p-0.5", className)}>
+    <div
+      className={cn(
+        "inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border bg-muted/75 p-1 sm:flex-wrap",
+        className,
+      )}
+    >
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
           className={cn(
-            "rounded-md px-3 py-1.5 text-sm font-semibold transition-colors",
-            value === o.value ? "bg-panel text-panel-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150 sm:text-sm",
+            value === o.value
+              ? "bg-panel text-panel-foreground shadow-sm"
+              : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
           )}
         >
           {o.label}

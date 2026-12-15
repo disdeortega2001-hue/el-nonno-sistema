@@ -11,14 +11,23 @@ import { ensureAll, pageHead, RouteError, RouteNotFound } from "@/components/app
 import { Avatar } from "@/components/app/ClientSelect";
 import { ClientFormDialog } from "@/components/app/ClientFormDialog";
 import { ConfirmButton } from "@/components/app/ConfirmButton";
-import { api, clientsQuery, salesDocsQuery, settingsQuery, useDbMutation, type Client } from "@/lib/db";
+import {
+  api,
+  clientsQuery,
+  salesDocsQuery,
+  settingsQuery,
+  useDbMutation,
+  type Client,
+} from "@/lib/db";
 import { fmtBs, fmtUsd, round2, usdToBs, whatsappUrl } from "@/lib/format";
 import { unpackClient } from "@/lib/meta";
 import { clientDebt, creditAvailable } from "@/lib/pricing";
 
 export const Route = createFileRoute("/_authenticated/clientes")({
-  head: () => pageHead("Clientes", "Clientes al detal y al mayor, crédito y recordatorios de pago."),
-  loader: ({ context }) => ensureAll(context.queryClient, [settingsQuery, clientsQuery, salesDocsQuery]),
+  head: () =>
+    pageHead("Clientes", "Clientes al detal y al mayor, crédito y recordatorios de pago."),
+  loader: ({ context }) =>
+    ensureAll(context.queryClient, [settingsQuery, clientsQuery, salesDocsQuery]),
   component: Clientes,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
@@ -71,6 +80,8 @@ function Clientes() {
   return (
     <div className="space-y-5">
       <PageHeader
+        icon={Users}
+        iconTone="info"
         title="Clientes"
         subtitle="Cartera de clientes al detal y al mayor, límites de crédito y recordatorios por WhatsApp."
         actions={
@@ -81,15 +92,30 @@ function Clientes() {
       />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatCard tone="panel" label="Clientes activos" value={String(clients.filter((c) => c.active).length)} hint={`de ${clients.length} registrados`} />
+        <StatCard
+          tone="panel"
+          label="Clientes activos"
+          value={String(clients.filter((c) => c.active).length)}
+          hint={`de ${clients.length} registrados`}
+        />
         <StatCard label="Con crédito" value={String(withCredit)} hint="Límite mayor a $ 0" />
-        <StatCard tone={totalDebt > 0 ? "danger" : "default"} label="Saldo por cobrar" value={fmtUsd(totalDebt)} hint={fmtBs(usdToBs(totalDebt, rate))} />
+        <StatCard
+          tone={totalDebt > 0 ? "danger" : "default"}
+          label="Saldo por cobrar"
+          value={fmtUsd(totalDebt)}
+          hint={fmtBs(usdToBs(totalDebt, rate))}
+        />
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-56 flex-1">
+        <div className="relative min-w-0 w-full sm:min-w-52 sm:flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre, RIF, teléfono, contacto o zona…" className="pl-9" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar por nombre, RIF, teléfono, contacto o zona…"
+            className="pl-9"
+          />
         </div>
         <Segmented
           value={kindFilter}
@@ -146,21 +172,29 @@ function Clientes() {
                   <td className="px-4 py-2.5 text-muted-foreground">
                     <p>{c.phone || "—"}</p>
                     {(parsed.meta.contact || parsed.meta.email) && (
-                      <p className="text-xs">{[parsed.meta.contact, parsed.meta.email].filter(Boolean).join(" · ")}</p>
+                      <p className="text-xs">
+                        {[parsed.meta.contact, parsed.meta.email].filter(Boolean).join(" · ")}
+                      </p>
                     )}
                   </td>
                   <td className="px-4 py-2.5 text-right tabular">
                     {Number(c.credit_limit) > 0 ? (
                       <>
                         <p className="font-semibold">{fmtUsd(c.credit_limit)}</p>
-                        <p className="text-[11px] text-muted-foreground">{c.credit_days} días · disp. {fmtUsd(avail)}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {c.credit_days} días · disp. {fmtUsd(avail)}
+                        </p>
                       </>
                     ) : (
                       <span className="text-muted-foreground">Solo contado</span>
                     )}
                   </td>
                   <td className="px-4 py-2.5 text-right tabular">
-                    {debt > 0 ? <span className="font-bold text-destructive">{fmtUsd(debt)}</span> : <span className="text-muted-foreground">$ 0,00</span>}
+                    {debt > 0 ? (
+                      <span className="font-bold text-destructive">{fmtUsd(debt)}</span>
+                    ) : (
+                      <span className="text-muted-foreground">$ 0,00</span>
+                    )}
                   </td>
                   <td className="px-4 py-2.5 text-right">
                     <div className="inline-flex items-center gap-1">
@@ -171,7 +205,12 @@ function Clientes() {
                           </a>
                         </Button>
                       )}
-                      <Button variant="ghost" size="icon" onClick={() => setEditing(c)} aria-label="Editar">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setEditing(c)}
+                        aria-label="Editar"
+                      >
                         <Pencil className="h-4 w-4" />
                       </Button>
                       <ConfirmButton

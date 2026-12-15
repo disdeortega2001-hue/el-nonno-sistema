@@ -1,4 +1,10 @@
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { Client } from "@/lib/db";
 import { cn } from "@/lib/utils";
 
@@ -48,7 +54,12 @@ export function initials(name: string) {
 
 export function Avatar({ name, className }: { name: string; className?: string }) {
   return (
-    <span className={cn("inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-panel font-display text-sm font-extrabold text-accent", className)}>
+    <span
+      className={cn(
+        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-panel font-display text-sm font-extrabold text-accent",
+        className,
+      )}
+    >
       {initials(name) || "?"}
     </span>
   );

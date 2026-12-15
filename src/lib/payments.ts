@@ -12,7 +12,11 @@ export interface TenderSummary {
   payments: { method: PaymentMethod; amount_usd: number; amount_bs: number }[];
 }
 
-export function summarizeTender(tender: TenderInput, totalUsd: number, rate: number): TenderSummary {
+export function summarizeTender(
+  tender: TenderInput,
+  totalUsd: number,
+  rate: number,
+): TenderSummary {
   const lines = PAYMENT_METHODS.map((m) => {
     const typed = Number(tender[m.key] || 0);
     const usd = m.currency === "usd" ? round2(typed) : bsToUsd(typed, rate);
@@ -44,7 +48,13 @@ export function summarizeTender(tender: TenderInput, totalUsd: number, rate: num
   };
 }
 
-export const emptyTender = (): TenderInput => ({ divisas: 0, bolivares: 0, pago_movil: 0, punto: 0 });
+export const emptyTender = (): TenderInput => ({
+  divisas: 0,
+  bolivares: 0,
+  pago_movil: 0,
+  transferencia: 0,
+  punto: 0,
+});
 
 export interface OpenInvoice {
   id: string;
@@ -57,10 +67,21 @@ export interface OpenInvoice {
  */
 export function distributePayments(
   invoices: OpenInvoice[],
-  payments: { method: string; amount_usd: number; amount_bs: number }[],
-): { docId: string; method: string; amount_usd: number; amount_bs: number }[] {
+  payments: {
+    method: string;
+    amount_usd: number;
+    amount_bs: number;
+    reference?: string | undefined;
+  }[],
+): { docId: string; method: string; amount_usd: number; amount_bs: number; reference?: string }[] {
   const owed = invoices.map((i) => ({ id: i.id, left: round2(i.balance) }));
-  const out: { docId: string; method: string; amount_usd: number; amount_bs: number }[] = [];
+  const out: {
+    docId: string;
+    method: string;
+    amount_usd: number;
+    amount_bs: number;
+    reference?: string;
+  }[] = [];
   for (const p of payments) {
     let usdLeft = round2(p.amount_usd);
     let bsLeft = round2(p.amount_bs);
@@ -69,8 +90,15 @@ export function distributePayments(
       if (inv.left <= 0) continue;
       const take = round2(Math.min(inv.left, usdLeft));
       const isLast = take >= usdLeft;
-      const bs = p.amount_bs > 0 ? (isLast ? bsLeft : round2((p.amount_bs * take) / p.amount_usd)) : 0;
-      out.push({ docId: inv.id, method: p.method, amount_usd: take, amount_bs: bs });
+      const bs =
+        p.amount_bs > 0 ? (isLast ? bsLeft : round2((p.amount_bs * take) / p.amount_usd)) : 0;
+      out.push({
+        docId: inv.id,
+        method: p.method,
+        amount_usd: take,
+        amount_bs: bs,
+        ...(p.reference ? { reference: p.reference } : {}),
+      });
       inv.left = round2(inv.left - take);
       usdLeft = round2(usdLeft - take);
       bsLeft = round2(bsLeft - bs);

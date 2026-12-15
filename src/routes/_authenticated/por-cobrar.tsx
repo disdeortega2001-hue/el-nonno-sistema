@@ -9,7 +9,16 @@ import { ensureAll, pageHead, RouteError, RouteNotFound } from "@/components/app
 import { Avatar } from "@/components/app/ClientSelect";
 import { DocDialog } from "@/components/app/DocDialog";
 import { PaymentDialog } from "@/components/app/PaymentDialog";
-import { api, clientsQuery, paymentsQuery, salesDocsQuery, settingsQuery, useDbMutation, type Client, type SalesDoc } from "@/lib/db";
+import {
+  api,
+  clientsQuery,
+  paymentsQuery,
+  salesDocsQuery,
+  settingsQuery,
+  useDbMutation,
+  type Client,
+  type SalesDoc,
+} from "@/lib/db";
 import { fmtBs, fmtDate, fmtUsd, localDay, round2, usdToBs, whatsappUrl } from "@/lib/format";
 import { balance } from "@/lib/pricing";
 import { distributePayments } from "@/lib/payments";
@@ -17,7 +26,8 @@ import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/por-cobrar")({
   head: () => pageHead("Por cobrar", "Facturas con saldo pendiente, agrupadas por cliente."),
-  loader: ({ context }) => ensureAll(context.queryClient, [settingsQuery, salesDocsQuery, clientsQuery, paymentsQuery]),
+  loader: ({ context }) =>
+    ensureAll(context.queryClient, [settingsQuery, salesDocsQuery, clientsQuery, paymentsQuery]),
   component: PorCobrar,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
@@ -43,7 +53,16 @@ function PorCobrar() {
   const [docId, setDocId] = useState<string | null>(null);
   const [paying, setPaying] = useState<Group | null>(null);
   const pay = useDbMutation(async (list: ReturnType<typeof distributePayments>) => {
-    for (const p of list) await api.addPayment({ docId: p.docId, method: p.method, amountUsd: p.amount_usd, amountBs: p.amount_bs, rate });
+    for (const p of list) {
+      await api.addPayment({
+        docId: p.docId,
+        method: p.method,
+        amountUsd: p.amount_usd,
+        amountBs: p.amount_bs,
+        rate,
+        ...(p.reference ? { reference: p.reference } : {}),
+      });
+    }
   });
 
   const groups = useMemo(() => {
@@ -55,7 +74,15 @@ function PorCobrar() {
       const key = d.client_id ?? "contado";
       const g =
         m.get(key) ??
-        ({ key, client: clients.find((c) => c.id === d.client_id) ?? null, name: d.client_name, invoices: [], owed: 0, overdue: 0, oldestDue: null } as Group);
+        ({
+          key,
+          client: clients.find((c) => c.id === d.client_id) ?? null,
+          name: d.client_name,
+          invoices: [],
+          owed: 0,
+          overdue: 0,
+          oldestDue: null,
+        } as Group);
       g.invoices.push(d);
       g.owed = round2(g.owed + balance(d));
       if (d.due_date && d.due_date < today) g.overdue = round2(g.overdue + balance(d));
@@ -73,7 +100,10 @@ function PorCobrar() {
     const lines = [
       `Hola ${g.name.split(" ")[0]}, le saluda ${settings.company_name}.`,
       `Le recordamos que tiene un saldo pendiente de *${fmtUsd(g.owed)}* (${fmtBs(usdToBs(g.owed, rate))} a la tasa BCV de hoy):`,
-      ...g.invoices.map((d) => `• ${d.number} del ${fmtDate(d.created_at)}: ${fmtUsd(balance(d))}${d.due_date ? ` (vence ${fmtDate(d.due_date)})` : ""}`),
+      ...g.invoices.map(
+        (d) =>
+          `• ${d.number} del ${fmtDate(d.created_at)}: ${fmtUsd(balance(d))}${d.due_date ? ` (vence ${fmtDate(d.due_date)})` : ""}`,
+      ),
       "",
       "¡Muchas gracias!",
     ];
@@ -82,11 +112,30 @@ function PorCobrar() {
 
   return (
     <div>
-      <PageHeader title="Por cobrar" subtitle="Lo que te deben, cliente por cliente. Las vencidas aparecen primero." />
+      <PageHeader
+        icon={HandCoins}
+        iconTone="warning"
+        title="Por cobrar"
+        subtitle="Lo que te deben, cliente por cliente. Las vencidas aparecen primero."
+      />
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
-        <StatCard tone="panel" label="Te deben" value={fmtUsd(total)} hint={fmtBs(usdToBs(total, rate))} />
-        <StatCard tone={overdue > 0 ? "danger" : "default"} label="Ya vencido" value={fmtUsd(overdue)} hint={overdue > 0 ? "Conviene llamar hoy" : "Nada vencido"} />
-        <StatCard label="Clientes que deben" value={String(groups.length)} hint={`${groups.reduce((s, g) => s + g.invoices.length, 0)} facturas pendientes`} />
+        <StatCard
+          tone="panel"
+          label="Te deben"
+          value={fmtUsd(total)}
+          hint={fmtBs(usdToBs(total, rate))}
+        />
+        <StatCard
+          tone={overdue > 0 ? "danger" : "default"}
+          label="Ya vencido"
+          value={fmtUsd(overdue)}
+          hint={overdue > 0 ? "Conviene llamar hoy" : "Nada vencido"}
+        />
+        <StatCard
+          label="Clientes que deben"
+          value={String(groups.length)}
+          hint={`${groups.reduce((s, g) => s + g.invoices.length, 0)} facturas pendientes`}
+        />
       </div>
 
       {groups.length === 0 ? (
@@ -100,7 +149,11 @@ function PorCobrar() {
             return (
               <li key={g.key} className="overflow-hidden rounded-xl border bg-card shadow-card">
                 <div className="flex flex-wrap items-center gap-3 p-4">
-                  <button type="button" onClick={() => setOpen(expanded ? null : g.key)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  <button
+                    type="button"
+                    onClick={() => setOpen(expanded ? null : g.key)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
                     <Avatar name={g.name} />
                     <div className="min-w-0">
                       <p className="truncate font-semibold">{g.name}</p>
@@ -109,11 +162,20 @@ function PorCobrar() {
                         {g.oldestDue && ` · la más vieja vence ${fmtDate(g.oldestDue)}`}
                       </p>
                     </div>
-                    <ChevronDown className={cn("ml-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")} />
+                    <ChevronDown
+                      className={cn(
+                        "ml-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                        expanded && "rotate-180",
+                      )}
+                    />
                   </button>
                   <div className="text-right">
                     <p className="font-display text-2xl font-extrabold tabular">{fmtUsd(g.owed)}</p>
-                    {g.overdue > 0 && <p className="text-xs font-semibold text-destructive tabular">Vencido {fmtUsd(g.overdue)}</p>}
+                    {g.overdue > 0 && (
+                      <p className="text-xs font-semibold text-destructive tabular">
+                        Vencido {fmtUsd(g.overdue)}
+                      </p>
+                    )}
                   </div>
                   <div className="flex gap-2">
                     <Button variant="outline" size="sm" asChild>
@@ -127,24 +189,45 @@ function PorCobrar() {
                   </div>
                 </div>
                 {expanded && (
-                  <table className="w-full border-t text-sm">
-                    <tbody>
-                      {g.invoices.map((d) => {
-                        const late = d.due_date && d.due_date < today;
-                        return (
-                          <tr key={d.id} onClick={() => setDocId(d.id)} className="cursor-pointer border-t first:border-t-0 hover:bg-muted/50">
-                            <td className="px-4 py-2 font-semibold">{d.number}</td>
-                            <td className="px-4 py-2 text-muted-foreground">{fmtDate(d.created_at)}</td>
-                            <td className={cn("px-4 py-2", late ? "font-semibold text-destructive" : "text-muted-foreground")}>
-                              {d.due_date ? `${late ? "Venció" : "Vence"} ${fmtDate(d.due_date)}` : "—"}
-                            </td>
-                            <td className="px-4 py-2 text-right text-muted-foreground tabular">de {fmtUsd(d.total_usd)}</td>
-                            <td className="px-4 py-2 text-right font-bold tabular">{fmtUsd(balance(d))}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                  <div className="overflow-x-auto border-t">
+                    <table className="w-full text-sm">
+                      <tbody>
+                        {g.invoices.map((d) => {
+                          const late = d.due_date && d.due_date < today;
+                          return (
+                            <tr
+                              key={d.id}
+                              onClick={() => setDocId(d.id)}
+                              className="cursor-pointer border-t first:border-t-0 hover:bg-muted/50"
+                            >
+                              <td className="px-4 py-2 font-semibold whitespace-nowrap">
+                                {d.number}
+                              </td>
+                              <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">
+                                {fmtDate(d.created_at)}
+                              </td>
+                              <td
+                                className={cn(
+                                  "px-4 py-2 whitespace-nowrap",
+                                  late ? "font-semibold text-destructive" : "text-muted-foreground",
+                                )}
+                              >
+                                {d.due_date
+                                  ? `${late ? "Venció" : "Vence"} ${fmtDate(d.due_date)}`
+                                  : "—"}
+                              </td>
+                              <td className="px-4 py-2 text-right text-muted-foreground tabular whitespace-nowrap">
+                                de {fmtUsd(d.total_usd)}
+                              </td>
+                              <td className="px-4 py-2 text-right font-bold tabular whitespace-nowrap">
+                                {fmtUsd(balance(d))}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </li>
             );

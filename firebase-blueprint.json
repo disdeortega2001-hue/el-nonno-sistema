@@ -1,0 +1,386 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public directory record for an authorized or pending business team member (no PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["admin", "empleado", "vendedor"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "display_name", "active", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "PII contact record isolated under users/{userId}/private/contact.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted marker document designating a Firebase UID as administrator.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "MemberInvite": {
+      "title": "MemberInvite",
+      "description": "Pre-authorization entry allowing a specific verified Google email to activate on first sign-in.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "empleado", "vendedor"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "display_name", "role", "createdBy", "createdAt", "updatedAt"]
+    },
+    "BusinessSettings": {
+      "title": "BusinessSettings",
+      "description": "Global business configuration, BCV exchange rate, and profile note overrides.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "company_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "rif": { "type": "string", "maxLength": 40 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "rate": { "type": "number" },
+        "rate_source": { "type": "string", "enum": ["bcv", "manual"] },
+        "rate_updated_at": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "price_list_note": { "type": "string", "maxLength": 4000 },
+        "seeded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "company_name", "rif", "phone", "address", "rate", "rate_source", "rate_updated_at", "price_list_note", "createdAt", "updatedAt"]
+    },
+    "CounterDoc": {
+      "title": "CounterDoc",
+      "description": "Transactional sequential numbering counters for sales and purchase documents.",
+      "type": "object",
+      "properties": {
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "cotizacion": { "type": "number" },
+        "pedido": { "type": "number" },
+        "factura": { "type": "number" },
+        "compra": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bizId", "cotizacion", "pedido", "factura", "compra", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sort": { "type": "number" },
+        "image_key": { "type": "string", "maxLength": 64 },
+        "image_url": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "name", "sort", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Inventory catalog item or combo package.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "code": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category_id": { "type": "string", "maxLength": 128 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "cost": { "type": "number" },
+        "price_detal": { "type": "number" },
+        "price_mayor": { "type": "number" },
+        "stock": { "type": "number" },
+        "min_stock": { "type": "number" },
+        "active": { "type": "boolean" },
+        "presentations": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "code", "name", "unit", "cost", "price_detal", "price_mayor", "stock", "min_stock", "active", "presentations", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Customer directory record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "rif": { "type": "string", "maxLength": 40 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 500 },
+        "kind": { "type": "string", "enum": ["detal", "mayor"] },
+        "credit_limit": { "type": "number" },
+        "credit_days": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "name", "rif", "phone", "address", "kind", "credit_limit", "credit_days", "active", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Supplier directory record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "rif": { "type": "string", "maxLength": 40 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "name", "rif", "phone", "address", "createdAt", "updatedAt"]
+    },
+    "SalesDoc": {
+      "title": "SalesDoc",
+      "description": "Quote, reserved order, or invoice document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "kind": { "type": "string", "enum": ["cotizacion", "pedido", "factura"] },
+        "number": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["abierta", "convertida", "cancelada", "por_facturar", "facturado", "cancelado", "pagada", "pendiente", "anulada"] },
+        "client_id": { "type": "string", "maxLength": 128 },
+        "client_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "price_kind": { "type": "string", "enum": ["detal", "mayor"] },
+        "payment_type": { "type": "string", "enum": ["contado", "credito"] },
+        "items": { "type": "array" },
+        "total_usd": { "type": "number" },
+        "paid_usd": { "type": "number" },
+        "rate": { "type": "number" },
+        "note": { "type": "string", "maxLength": 4000 },
+        "source_id": { "type": "string", "maxLength": 128 },
+        "due_date": { "type": "string", "maxLength": 32 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "kind", "number", "status", "client_name", "price_kind", "payment_type", "items", "total_usd", "paid_usd", "rate", "note", "created_by", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Customer payment record linked to an invoice.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "doc_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "client_id": { "type": "string", "maxLength": 128 },
+        "method": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "amount_usd": { "type": "number" },
+        "amount_bs": { "type": "number" },
+        "rate": { "type": "number" },
+        "reference": { "type": "string", "maxLength": 120 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "doc_id", "method", "amount_usd", "amount_bs", "rate", "reference", "created_by", "createdAt", "updatedAt"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Supplier purchase invoice and accounts payable tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "number": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "supplier_id": { "type": "string", "maxLength": 128 },
+        "supplier_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "invoice_no": { "type": "string", "maxLength": 64 },
+        "control_no": { "type": "string", "maxLength": 64 },
+        "invoice_date": { "type": "string", "maxLength": 32 },
+        "items": { "type": "array" },
+        "total_usd": { "type": "number" },
+        "paid_usd": { "type": "number" },
+        "payment_type": { "type": "string", "enum": ["contado", "credito", "abono"] },
+        "status": { "type": "string", "enum": ["registrada", "anulada"] },
+        "rate": { "type": "number" },
+        "note": { "type": "string", "maxLength": 4000 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "number", "supplier_name", "invoice_no", "control_no", "invoice_date", "items", "total_usd", "paid_usd", "payment_type", "status", "rate", "note", "created_by", "createdAt", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Inventory stock ledger movement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "product_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "qty": { "type": "number" },
+        "kind": { "type": "string", "enum": ["venta", "compra", "ajuste", "merma", "anulacion"] },
+        "reason": { "type": "string", "maxLength": 300 },
+        "ref": { "type": "string", "maxLength": 64 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "product_id", "qty", "kind", "reason", "ref", "created_by", "createdAt", "updatedAt"]
+    },
+    "CashClosing": {
+      "title": "CashClosing",
+      "description": "Daily cash register closing and petty cash expenses.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "day": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "opening_usd": { "type": "number" },
+        "opening_bs": { "type": "number" },
+        "counted_usd": { "type": "number" },
+        "counted_bs": { "type": "number" },
+        "pos_batch": { "type": "string", "maxLength": 64 },
+        "pos_amount_bs": { "type": "number" },
+        "note": { "type": "string", "maxLength": 8000 },
+        "closed_by": { "type": "string", "maxLength": 128 },
+        "closed_at": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "day", "opening_usd", "opening_bs", "counted_usd", "counted_bs", "pos_batch", "pos_amount_bs", "note", "closed_at", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Employee HR file with personal info, photo, salary, rest days, loans, store credits, absences, and observations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "user_id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "cedula": { "type": "string", "maxLength": 40 },
+        "role_title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 254 },
+        "address": { "type": "string", "maxLength": 300 },
+        "photo": { "type": "string", "maxLength": 120000 },
+        "hire_date": { "type": "string", "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "salary_usd": { "type": "number" },
+        "pay_frequency": { "type": "string", "enum": ["semanal", "quincenal", "mensual"] },
+        "rest_days": { "type": "array" },
+        "loans": { "type": "array" },
+        "credits": { "type": "array" },
+        "absences": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "name", "cedula", "role_title", "phone", "email", "address", "photo", "hire_date", "active", "salary_usd", "pay_frequency", "rest_days", "loans", "credits", "absences", "notes", "createdAt", "updatedAt"]
+    },
+    "ConnectionTest": {
+      "title": "ConnectionTest",
+      "description": "Read-only connectivity health check document.",
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" }
+      },
+      "required": ["ok"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII directory of business team members and their approval status and role."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateContact" },
+      "description": "Owner/Admin-restricted PII contact info (email) for each user."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Server-validated admin privilege markers."
+    },
+    "/memberInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/MemberInvite" },
+      "description": "Pre-authorized Gmail invitations created by admins for team onboarding."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/BusinessSettings" },
+      "description": "Singleton business configuration document (/settings/main)."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/CounterDoc" },
+      "description": "Transactional sequential document counters (/counters/docs)."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Product categories."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Inventory products and combo packages."
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Business clients."
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Business suppliers."
+    },
+    "/sales_docs/{docId}": {
+      "schema": { "$ref": "#/entities/SalesDoc" },
+      "description": "Quotes, reserved orders, and sales invoices."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Payments received against sales invoices."
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Purchases from suppliers and accounts payable."
+    },
+    "/stock_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Stock adjustment, sale, purchase, and void audit trail."
+    },
+    "/cash_closings/{dayId}": {
+      "schema": { "$ref": "#/entities/CashClosing" },
+      "description": "Daily cash register closings and petty cash expenses."
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Bakery staff HR files (photo, salary, loans, store credits, rest days, absences, observations)."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionTest" },
+      "description": "Health-check document (/test/connection)."
+    }
+  }
+}
