@@ -22,7 +22,11 @@ const SESSION_KEY = "el_nonno_local_session_v1";
 type TableName = keyof Database["public"]["Tables"];
 type AnyRow = Record<string, unknown>;
 
-export const DEFAULT_LOCAL_ACCOUNTS = [
+/**
+ * Cuentas de prueba con contraseña fija. Solo existen en desarrollo: en el build
+ * de producción la lista queda vacía y ninguna clave conocida llega al navegador.
+ */
+const DEV_SEED_ACCOUNTS = [
   {
     id: "00000000-0000-4000-8000-000000000011",
     email: "angela@elnonno.com",
@@ -56,6 +60,11 @@ export const DEFAULT_LOCAL_ACCOUNTS = [
     profile: "vendedor" as const,
   },
 ] as const;
+
+// En producción la lista llega vacía; el tipo de tupla se conserva para el código de desarrollo.
+export const DEFAULT_LOCAL_ACCOUNTS = (
+  import.meta.env.DEV ? DEV_SEED_ACCOUNTS : []
+) as typeof DEV_SEED_ACCOUNTS;
 
 const LEGACY_PLACEHOLDER_IDS = new Set([
   "00000000-0000-4000-8000-000000000001",
@@ -1747,6 +1756,10 @@ export async function enterLocalAdmin(
   emailInput?: string,
   nameInput?: string,
 ): Promise<LocalSession> {
+  // Atajo solo para desarrollo y pruebas: en producción no existe.
+  if (!import.meta.env.DEV) {
+    throw new Error("Acceso directo deshabilitado en producción.");
+  }
   const state = loadState();
   const existingAdmin = state.users.find(
     (u) => isAdminUser(state, u.id) && isMemberUser(state, u.id),

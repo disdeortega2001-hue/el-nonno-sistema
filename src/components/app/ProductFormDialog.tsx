@@ -35,6 +35,7 @@ import { api, productsQuery, useDbMutation, type Category, type Product } from "
 import { fmtNum, fmtQty, fmtUsd, parseAmount, round2 } from "@/lib/format";
 import { compressImageFile } from "@/lib/image";
 import { packProductPresentations, type ComboComponent } from "@/lib/meta";
+import { nextProductCode } from "@/lib/product-code";
 import type { Presentation } from "@/lib/pricing";
 import { round3 } from "@/lib/pricing";
 
@@ -46,17 +47,6 @@ interface PresDraft {
 }
 
 const UNITS = ["und", "kg", "lt", "pq", "cja", "bot", "doc"] as const;
-
-function autoCodeFromName(name: string) {
-  const clean = name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9]/g, "")
-    .toUpperCase()
-    .slice(0, 4);
-  const rand = Math.floor(100 + Math.random() * 900);
-  return `${clean || "PROD"}-${rand}`;
-}
 
 export function ProductFormDialog({
   editing,
@@ -96,6 +86,10 @@ export function ProductFormDialog({
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const { data: allProducts = [] } = useQuery(productsQuery);
+  const suggestedCode = useMemo(
+    () => nextProductCode(allProducts.map((p) => p.code)),
+    [allProducts],
+  );
   const [isCombo, setIsCombo] = useState(false);
   const [comboItems, setComboItems] = useState<{ product_id: string; qty: string }[]>([]);
   const [pickCompId, setPickCompId] = useState<string>("");
@@ -266,7 +260,7 @@ export function ProductFormDialog({
       return;
     }
 
-    const finalCode = (code.trim() || autoCodeFromName(name)).toUpperCase();
+    const finalCode = (code.trim() || suggestedCode).toUpperCase();
 
     const cleanCombo: ComboComponent[] = isCombo
       ? comboItems
@@ -452,18 +446,18 @@ export function ProductFormDialog({
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1">
               <div className="flex items-center justify-between">
-                <Label htmlFor="pfCode">Código (opcional)</Label>
+                <Label htmlFor="pfCode">Código</Label>
                 <button
                   type="button"
-                  onClick={() => setCode(autoCodeFromName(name))}
+                  onClick={() => setCode(suggestedCode)}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-info hover:underline"
                 >
-                  <Sparkles className="h-3 w-3" /> Auto
+                  <Sparkles className="h-3 w-3" /> Siguiente ({suggestedCode})
                 </button>
               </div>
               <Input
                 id="pfCode"
-                placeholder="Se genera automático si se deja vacío"
+                placeholder={`Vacío = ${suggestedCode}`}
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
               />
@@ -630,7 +624,7 @@ export function ProductFormDialog({
                   <b className="text-foreground">{comboMetrics.availablePacks} combos</b>
                 </span>
               </div>
-              <div className="grid gap-2 sm:grid-cols-[1fr_90px_auto]">
+              <div className="grid gap-3 sm:grid-cols-[1fr_90px_auto]">
                 <Select value={pickCompId} onValueChange={setPickCompId}>
                   <SelectTrigger className="bg-card">
                     <SelectValue placeholder="Elegir producto componente…" />
@@ -929,7 +923,7 @@ export function ProductFormDialog({
               {presList.map((pr, idx) => (
                 <div
                   key={idx}
-                  className="grid grid-cols-2 items-end gap-2 rounded-lg border bg-muted/20 p-2 sm:grid-cols-[1.2fr_0.7fr_1fr_1fr_auto] sm:border-0 sm:bg-transparent sm:p-0"
+                  className="grid grid-cols-2 items-end gap-3 rounded-lg border bg-muted/20 p-3 sm:grid-cols-[1.2fr_0.7fr_1fr_1fr_auto] sm:gap-3 sm:border-0 sm:bg-transparent sm:p-0"
                 >
                   <div className="col-span-2 space-y-1 sm:col-span-1">
                     <Label className="text-xs">Nombre</Label>

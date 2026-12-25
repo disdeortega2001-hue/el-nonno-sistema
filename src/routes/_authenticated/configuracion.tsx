@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -1579,13 +1580,11 @@ function Configuracion() {
                 {MODULE_OPTIONS.map((m) => (
                   <label
                     key={m.prefix}
-                    className="flex cursor-pointer items-center gap-2 text-xs font-medium"
+                    className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors hover:bg-background"
                   >
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={profRoutes.includes(m.prefix)}
-                      onChange={() => toggleProfRoute(m.prefix)}
-                      className="h-4 w-4 accent-panel"
+                      onCheckedChange={() => toggleProfRoute(m.prefix)}
                     />
                     <span>{m.label}</span>
                   </label>
@@ -1596,48 +1595,38 @@ function Configuracion() {
             <div className="space-y-2">
               <Label className="text-sm font-semibold">Acciones permitidas</Label>
               <div className="grid gap-2 rounded-xl border bg-muted/20 p-3 sm:grid-cols-2">
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors hover:bg-background">
+                  <Checkbox
                     checked={profCanCatalog}
-                    onChange={(e) => setProfCanCatalog(e.target.checked)}
-                    className="h-4 w-4 accent-panel"
+                    onCheckedChange={(v) => setProfCanCatalog(v === true)}
                   />
                   <span>Crear / editar productos y clientes</span>
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors hover:bg-background">
+                  <Checkbox
                     checked={profCanReserve}
-                    onChange={(e) => setProfCanReserve(e.target.checked)}
-                    className="h-4 w-4 accent-panel"
+                    onCheckedChange={(v) => setProfCanReserve(v === true)}
                   />
                   <span>Apartar pedidos y editar cotizaciones</span>
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors hover:bg-background">
+                  <Checkbox
                     checked={profCanCollect}
-                    onChange={(e) => setProfCanCollect(e.target.checked)}
-                    className="h-4 w-4 accent-panel"
+                    onCheckedChange={(v) => setProfCanCollect(v === true)}
                   />
                   <span>Cobrar deudas y registrar pagos</span>
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors hover:bg-background">
+                  <Checkbox
                     checked={profCanVoid}
-                    onChange={(e) => setProfCanVoid(e.target.checked)}
-                    className="h-4 w-4 accent-panel"
+                    onCheckedChange={(v) => setProfCanVoid(v === true)}
                   />
                   <span>Anular facturas / hacer devoluciones</span>
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors hover:bg-background">
+                  <Checkbox
                     checked={profCanCosts}
-                    onChange={(e) => setProfCanCosts(e.target.checked)}
-                    className="h-4 w-4 accent-panel"
+                    onCheckedChange={(v) => setProfCanCosts(v === true)}
                   />
                   <span>Ver costos y márgenes de ganancia</span>
                 </label>

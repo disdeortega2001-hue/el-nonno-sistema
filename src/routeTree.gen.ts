@@ -21,7 +21,9 @@ import { Route as AuthenticatedInicioRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedInventarioRouteImport } from './routes/_authenticated/inventario'
 import { Route as AuthenticatedListaPreciosRouteImport } from './routes/_authenticated/lista-precios'
 import { Route as AuthenticatedMostradorRouteImport } from './routes/_authenticated/mostrador'
+import { Route as AuthenticatedPersonalRouteImport } from './routes/_authenticated/personal'
 import { Route as AuthenticatedPorCobrarRouteImport } from './routes/_authenticated/por-cobrar'
+import { Route as AuthenticatedPorPagarRouteImport } from './routes/_authenticated/por-pagar'
 import { Route as AuthenticatedProductosRouteImport } from './routes/_authenticated/productos'
 import { Route as AuthenticatedReportesRouteImport } from './routes/_authenticated/reportes'
 import { Route as AuthenticatedVentasRouteImport } from './routes/_authenticated/ventas'
@@ -89,9 +91,19 @@ const AuthenticatedMostradorRoute = AuthenticatedMostradorRouteImport.update({
   path: '/mostrador',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPersonalRoute = AuthenticatedPersonalRouteImport.update({
+  id: '/personal',
+  path: '/personal',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPorCobrarRoute = AuthenticatedPorCobrarRouteImport.update({
   id: '/por-cobrar',
   path: '/por-cobrar',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPorPagarRoute = AuthenticatedPorPagarRouteImport.update({
+  id: '/por-pagar',
+  path: '/por-pagar',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedProductosRoute = AuthenticatedProductosRouteImport.update({
@@ -134,7 +146,9 @@ export interface FileRoutesByFullPath {
   '/inventario': typeof AuthenticatedInventarioRoute
   '/lista-precios': typeof AuthenticatedListaPreciosRoute
   '/mostrador': typeof AuthenticatedMostradorRoute
+  '/personal': typeof AuthenticatedPersonalRoute
   '/por-cobrar': typeof AuthenticatedPorCobrarRoute
+  '/por-pagar': typeof AuthenticatedPorPagarRoute
   '/productos': typeof AuthenticatedProductosRoute
   '/reportes': typeof AuthenticatedReportesRoute
   '/ventas': typeof AuthenticatedVentasRoute
@@ -153,7 +167,9 @@ export interface FileRoutesByTo {
   '/inventario': typeof AuthenticatedInventarioRoute
   '/lista-precios': typeof AuthenticatedListaPreciosRoute
   '/mostrador': typeof AuthenticatedMostradorRoute
+  '/personal': typeof AuthenticatedPersonalRoute
   '/por-cobrar': typeof AuthenticatedPorCobrarRoute
+  '/por-pagar': typeof AuthenticatedPorPagarRoute
   '/productos': typeof AuthenticatedProductosRoute
   '/reportes': typeof AuthenticatedReportesRoute
   '/ventas': typeof AuthenticatedVentasRoute
@@ -174,7 +190,9 @@ export interface FileRoutesById {
   '/_authenticated/inventario': typeof AuthenticatedInventarioRoute
   '/_authenticated/lista-precios': typeof AuthenticatedListaPreciosRoute
   '/_authenticated/mostrador': typeof AuthenticatedMostradorRoute
+  '/_authenticated/personal': typeof AuthenticatedPersonalRoute
   '/_authenticated/por-cobrar': typeof AuthenticatedPorCobrarRoute
+  '/_authenticated/por-pagar': typeof AuthenticatedPorPagarRoute
   '/_authenticated/productos': typeof AuthenticatedProductosRoute
   '/_authenticated/reportes': typeof AuthenticatedReportesRoute
   '/_authenticated/ventas': typeof AuthenticatedVentasRoute
@@ -195,7 +213,9 @@ export interface FileRouteTypes {
     | '/inventario'
     | '/lista-precios'
     | '/mostrador'
+    | '/personal'
     | '/por-cobrar'
+    | '/por-pagar'
     | '/productos'
     | '/reportes'
     | '/ventas'
@@ -214,7 +234,9 @@ export interface FileRouteTypes {
     | '/inventario'
     | '/lista-precios'
     | '/mostrador'
+    | '/personal'
     | '/por-cobrar'
+    | '/por-pagar'
     | '/productos'
     | '/reportes'
     | '/ventas'
@@ -234,7 +256,9 @@ export interface FileRouteTypes {
     | '/_authenticated/inventario'
     | '/_authenticated/lista-precios'
     | '/_authenticated/mostrador'
+    | '/_authenticated/personal'
     | '/_authenticated/por-cobrar'
+    | '/_authenticated/por-pagar'
     | '/_authenticated/productos'
     | '/_authenticated/reportes'
     | '/_authenticated/ventas'
@@ -335,11 +359,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMostradorRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/personal': {
+      id: '/_authenticated/personal'
+      path: '/personal'
+      fullPath: '/personal'
+      preLoaderRoute: typeof AuthenticatedPersonalRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/por-cobrar': {
       id: '/_authenticated/por-cobrar'
       path: '/por-cobrar'
       fullPath: '/por-cobrar'
       preLoaderRoute: typeof AuthenticatedPorCobrarRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/por-pagar': {
+      id: '/_authenticated/por-pagar'
+      path: '/por-pagar'
+      fullPath: '/por-pagar'
+      preLoaderRoute: typeof AuthenticatedPorPagarRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/productos': {
@@ -389,7 +427,9 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedInventarioRoute: typeof AuthenticatedInventarioRoute
   AuthenticatedListaPreciosRoute: typeof AuthenticatedListaPreciosRoute
   AuthenticatedMostradorRoute: typeof AuthenticatedMostradorRoute
+  AuthenticatedPersonalRoute: typeof AuthenticatedPersonalRoute
   AuthenticatedPorCobrarRoute: typeof AuthenticatedPorCobrarRoute
+  AuthenticatedPorPagarRoute: typeof AuthenticatedPorPagarRoute
   AuthenticatedProductosRoute: typeof AuthenticatedProductosRoute
   AuthenticatedReportesRoute: typeof AuthenticatedReportesRoute
   AuthenticatedVentasRoute: typeof AuthenticatedVentasRoute
@@ -406,7 +446,9 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedInventarioRoute: AuthenticatedInventarioRoute,
   AuthenticatedListaPreciosRoute: AuthenticatedListaPreciosRoute,
   AuthenticatedMostradorRoute: AuthenticatedMostradorRoute,
+  AuthenticatedPersonalRoute: AuthenticatedPersonalRoute,
   AuthenticatedPorCobrarRoute: AuthenticatedPorCobrarRoute,
+  AuthenticatedPorPagarRoute: AuthenticatedPorPagarRoute,
   AuthenticatedProductosRoute: AuthenticatedProductosRoute,
   AuthenticatedReportesRoute: AuthenticatedReportesRoute,
   AuthenticatedVentasRoute: AuthenticatedVentasRoute,

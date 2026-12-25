@@ -109,7 +109,13 @@ function SidebarNav({
   const path = useRouterState({ select: (s) => s.location.pathname });
   const sections = NAV.map((group) => ({
     ...group,
-    items: group.items.filter((item) => canAccessRouteWithProfile(profileDef, item.to)),
+    items: group.items.filter(
+      (item) =>
+        canAccessRouteWithProfile(profileDef, item.to) &&
+        // Productos vive dentro de Inventario (pestaña Catálogo); solo se muestra
+        // por separado a perfiles que no tienen acceso a Inventario (vendedor).
+        !(item.to === "/productos" && canAccessRouteWithProfile(profileDef, "/inventario")),
+    ),
   })).filter((group) => group.items.length > 0);
 
   return (
@@ -361,7 +367,11 @@ function ActiveShell({
   }, [allowed, homePath, navigate]);
 
   useAutoBcv(profileDef.id === "admin");
-  useFirebaseRealtimeSync(true, canAccessRouteWithProfile(profileDef, "/personal"));
+  useFirebaseRealtimeSync(
+    true,
+    canAccessRouteWithProfile(profileDef, "/personal"),
+    roleKind !== "vendedor",
+  );
   const name = me.profile?.display_name || me.email;
   const canOpenConfig = canAccessRouteWithProfile(profileDef, "/configuracion");
 
