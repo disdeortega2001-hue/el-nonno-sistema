@@ -9,7 +9,7 @@
 5. **Tiered Identity Separation**:
    - `admin`: full control over `/settings`, `/users`, `/admins`, `/memberInvites`, and all operational records (cannot deactivate own admin profile).
    - `empleado`: active business operator; can manage sales, payments, purchases, cash closings, inventory, categories, clients, and suppliers; cannot modify `/settings`, `/users`, `/admins`, or `/memberInvites`.
-   - `vendedor`: read-only catalog/sales visibility; can create `sales_docs`, `payments`, `stock_movements`, increment `counters`, and deduct `products.stock` (`['stock', 'updatedAt']` only) during point-of-sale checkout; cannot edit prices/costs, void invoices, register purchases, or touch `/settings`.
+   - `vendedor`: read-only catalog/sales visibility; can create `sales_docs`, `payments`, `stock_movements`, increment `counters`, and deduct `products.stock` (`['stock', 'updatedAt']` only) during point-of-sale checkout; cannot read `/product_costs`, `/purchases`, `/cash_closings`, or `/employees`; cannot edit prices/costs, void invoices, register purchases, or touch `/settings`.
 6. **Referential Integrity & Atomicity**:
    - Creating a `payment` requires `doc_id` to exist atomically via `existsAfter(/databases/$(database)/documents/sales_docs/$(incoming().doc_id))`.
    - Creating a `stock_movement` requires `product_id` to exist atomically via `existsAfter(/databases/$(database)/documents/products/$(incoming().product_id))`.

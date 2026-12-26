@@ -3,6 +3,9 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
   Database,
   Download,
   History,
@@ -16,8 +19,10 @@ import {
   Save,
   Settings,
   Shield,
+  Tags,
   Trash2,
   Upload,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -40,8 +45,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PageHeader, Panel, Segmented } from "@/components/app/ui-bits";
+import { PageHeader, Panel, Segmented, UnderlineTabs } from "@/components/app/ui-bits";
 import { ensureAll, pageHead, RouteError, RouteNotFound } from "@/components/app/route-bits";
+import { AuditTrailPanel } from "@/components/app/AuditTrailPanel";
 import { BUILTIN_CATEGORY_IMAGES, CategoryImage } from "@/components/app/CategoryImage";
 import { ConfirmButton } from "@/components/app/ConfirmButton";
 import {
@@ -102,7 +108,24 @@ export const Route = createFileRoute("/_authenticated/configuracion")({
   notFoundComponent: RouteNotFound,
 });
 
-type Tab = "tasa" | "empresa" | "categorias" | "usuarios" | "respaldo";
+type Tab = "empresa-tasa" | "categorias" | "usuarios" | "respaldo";
+const LAST_BACKUP_KEY = "el_nonno_last_backup_at_v1";
+
+function readLastBackupAt(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_BACKUP_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function recordLastBackupAt(iso: string) {
+  try {
+    window.localStorage.setItem(LAST_BACKUP_KEY, iso);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function Configuracion() {
   const { data: settings } = useSuspenseQuery(settingsQuery);
@@ -118,7 +141,7 @@ function Configuracion() {
     enabled: isFirebase && !!me?.isAdmin,
   });
 
-  const [tab, setTab] = useState<Tab>("tasa");
+  const [tab, setTab] = useState<Tab>("empresa-tasa");
 
   // --- Tasa BCV ---
   const [rateSource, setRateSource] = useState<"bcv" | "manual">(
@@ -324,12 +347,7 @@ function Configuracion() {
   const [editingProf, setEditingProf] = useState<ProfileDefinition | "new" | null>(null);
   const [profLabel, setProfLabel] = useState("");
   const [profDesc, setProfDesc] = useState("");
-  const [profRoutes, setProfRoutes] = useState<string[]>([
-    "/mostrador",
-    "/ventas",
-    "/lista-precios",
-    "/productos",
-  ]);
+  const [profRoutes, setProfRoutes] = useState<string[]>(["/mostrador", "/ventas", "/productos"]);
   const [profCanCatalog, setProfCanCatalog] = useState(false);
   const [profCanReserve, setProfCanReserve] = useState(false);
   const [profCanCollect, setProfCanCollect] = useState(false);
@@ -340,7 +358,7 @@ function Configuracion() {
     setEditingProf("new");
     setProfLabel("");
     setProfDesc("");
-    setProfRoutes(["/mostrador", "/ventas", "/lista-precios", "/productos"]);
+    setProfRoutes(["/mostrador", "/ventas", "/productos"]);
     setProfCanCatalog(false);
     setProfCanReserve(false);
     setProfCanCollect(false);
@@ -462,7 +480,14 @@ function Configuracion() {
   const [savingManualBackup, setSavingManualBackup] = useState(false);
   const [exportingBackup, setExportingBackup] = useState(false);
   const [restoringBackup, setRestoringBackup] = useState(false);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(() => readLastBackupAt());
   const fileRef = useRef<HTMLInputElement>(null);
+
+  function markBackupDone() {
+    const nowIso = new Date().toISOString();
+    recordLastBackupAt(nowIso);
+    setLastBackupAt(nowIso);
+  }
 
   async function handleSaveManualBackup(e?: FormEvent) {
     e?.preventDefault();
@@ -472,6 +497,7 @@ function Configuracion() {
       saveManualBackup(json, backupLabel);
       setManualBackups(listManualBackups());
       setBackupLabel("");
+      markBackupDone();
       toast.success("Respaldo guardado correctamente");
     } catch (err) {
       toast.error((err as Error).message);
@@ -494,6 +520,7 @@ function Configuracion() {
     try {
       const json = await api.exportBackup();
       downloadBackupJson(json, `respaldo-el-nonno-${localDay()}.json`);
+      markBackupDone();
       toast.success("Respaldo descargado");
     } catch (err) {
       toast.error((err as Error).message);
@@ -532,14 +559,24 @@ function Configuracion() {
     }
   }
 
-  const activeTab: Tab = !me?.isAdmin && tab === "respaldo" ? "tasa" : tab;
-  const tabOptions: { value: Tab; label: string }[] = [
-    { value: "tasa", label: "Tasa BCV" },
-    { value: "empresa", label: "Empresa" },
-    { value: "categorias", label: "Categorías" },
-    { value: "usuarios", label: "Usuarios" },
-    ...(me?.isAdmin ? [{ value: "respaldo" as const, label: "Respaldo" }] : []),
+  const activeTab: Tab = !me?.isAdmin && tab === "respaldo" ? "empresa-tasa" : tab;
+  const tabOptions: {
+    value: Tab;
+    label: string;
+    icon: typeof Settings;
+  }[] = [
+    { value: "empresa-tasa", label: "Empresa y tasa", icon: Building2 },
+    { value: "categorias", label: "Categorías", icon: Tags },
+    { value: "usuarios", label: "Usuarios y perfiles", icon: Users },
+    ...(me?.isAdmin
+      ? [{ value: "respaldo" as const, label: "Respaldo y auditoría", icon: Database }]
+      : []),
   ];
+
+  const daysSinceBackup = lastBackupAt
+    ? Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / (24 * 60 * 60 * 1000))
+    : null;
+  const backupNeedsAttention = daysSinceBackup === null || daysSinceBackup >= 7;
 
   return (
     <div className="space-y-6">
@@ -547,106 +584,113 @@ function Configuracion() {
         icon={Settings}
         iconTone="navy"
         title="Configuración"
-        subtitle="Tasa del dólar BCV, datos del negocio, categorías y usuarios."
+        subtitle="Tasa del dólar BCV, datos del negocio, categorías, usuarios y respaldo."
       />
 
-      <Segmented<Tab> value={activeTab} onChange={setTab} options={tabOptions} />
+      <div className="overflow-hidden rounded-2xl border bg-card shadow-card">
+        <UnderlineTabs<Tab>
+          value={activeTab}
+          onChange={setTab}
+          ariaLabel="Secciones de configuración"
+          options={tabOptions}
+        />
+      </div>
 
-      {activeTab === "tasa" && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl bg-gradient-panel p-6 text-panel-foreground shadow-card">
-            <p className="eyebrow text-panel-muted">
-              {settings.rate_source === "bcv" ? "Tasa BCV automática" : "Tasa manual"}
-            </p>
-            <p className="mt-1 font-display text-5xl font-extrabold text-accent tabular">
-              {fmtRate(settings.rate)}
-            </p>
-            <p className="mt-2 text-xs text-panel-muted">
-              Última actualización: {fmtDateTime(settings.rate_updated_at)}
-            </p>
-            <Button variant="accent" className="mt-5" onClick={syncBcvNow} disabled={fetchingBcv}>
-              <RefreshCw className={`h-4 w-4 ${fetchingBcv ? "animate-spin" : ""}`} />
-              {fetchingBcv ? "Consultando BCV…" : "Consultar tasa BCV ahora"}
-            </Button>
+      {activeTab === "empresa-tasa" && (
+        <div className="space-y-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="rounded-2xl bg-gradient-panel p-6 text-panel-foreground shadow-card">
+              <p className="eyebrow text-panel-muted">
+                {settings.rate_source === "bcv" ? "Tasa BCV automática" : "Tasa manual"}
+              </p>
+              <p className="mt-1 font-display text-5xl font-extrabold text-accent tabular">
+                {fmtRate(settings.rate)}
+              </p>
+              <p className="mt-2 text-xs text-panel-muted">
+                Última actualización: {fmtDateTime(settings.rate_updated_at)}
+              </p>
+              <Button variant="accent" className="mt-5" onClick={syncBcvNow} disabled={fetchingBcv}>
+                <RefreshCw className={`h-4 w-4 ${fetchingBcv ? "animate-spin" : ""}`} />
+                {fetchingBcv ? "Consultando BCV…" : "Consultar tasa BCV ahora"}
+              </Button>
+            </div>
+
+            <Panel
+              title="Modo y ajuste manual"
+              description="El modo automático actualiza la tasa cada hora al usar el sistema."
+            >
+              <form onSubmit={saveRate} className="space-y-4">
+                <Segmented<"bcv" | "manual">
+                  value={rateSource}
+                  onChange={setRateSource}
+                  options={[
+                    { value: "bcv", label: "Automática (BCV)" },
+                    { value: "manual", label: "Manual" },
+                  ]}
+                />
+                <div className="space-y-1">
+                  <Label htmlFor="manualRate">Valor (Bs por $)</Label>
+                  <Input
+                    id="manualRate"
+                    inputMode="decimal"
+                    className="tabular"
+                    value={manualRate}
+                    onChange={(e) => setManualRate(e.target.value)}
+                  />
+                </div>
+                <Button type="submit" variant="accent" disabled={saveSettings.isPending}>
+                  {saveSettings.isPending ? "Guardando…" : "Guardar tasa"}
+                </Button>
+              </form>
+            </Panel>
           </div>
 
           <Panel
-            title="Modo y ajuste manual"
-            description="El modo automático actualiza la tasa cada hora al usar el sistema."
+            title="Datos de Inversiones El Nonno"
+            description="Aparecen en los documentos impresos y en la lista de precios."
           >
-            <form onSubmit={saveRate} className="space-y-4">
-              <Segmented<"bcv" | "manual">
-                value={rateSource}
-                onChange={setRateSource}
-                options={[
-                  { value: "bcv", label: "Automática (BCV)" },
-                  { value: "manual", label: "Manual" },
-                ]}
-              />
+            <form onSubmit={submitCompany} className="max-w-2xl space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="coName">Nombre de la empresa</Label>
+                  <Input
+                    id="coName"
+                    required
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="coRif">RIF</Label>
+                  <Input id="coRif" value={rif} onChange={(e) => setRif(e.target.value)} />
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="coPhone">Teléfono</Label>
+                  <Input id="coPhone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="coAddr">Dirección</Label>
+                  <Input id="coAddr" value={address} onChange={(e) => setAddress(e.target.value)} />
+                </div>
+              </div>
               <div className="space-y-1">
-                <Label htmlFor="manualRate">Valor (Bs por $)</Label>
-                <Input
-                  id="manualRate"
-                  inputMode="decimal"
-                  className="tabular"
-                  value={manualRate}
-                  onChange={(e) => setManualRate(e.target.value)}
+                <Label htmlFor="coNote">Nota al pie en lista de precios</Label>
+                <Textarea
+                  id="coNote"
+                  rows={2}
+                  placeholder="Ej. Precios sujetos a cambio sin previo aviso. Envíos gratis en la zona."
+                  value={priceListNote}
+                  onChange={(e) => setPriceListNote(e.target.value)}
                 />
               </div>
               <Button type="submit" variant="accent" disabled={saveSettings.isPending}>
-                {saveSettings.isPending ? "Guardando…" : "Guardar tasa"}
+                {saveSettings.isPending ? "Guardando…" : "Guardar cambios"}
               </Button>
             </form>
           </Panel>
         </div>
-      )}
-
-      {activeTab === "empresa" && (
-        <Panel
-          title="Datos de Inversiones El Nonno"
-          description="Aparecen en los documentos impresos y en la lista de precios."
-        >
-          <form onSubmit={submitCompany} className="max-w-2xl space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label htmlFor="coName">Nombre de la empresa</Label>
-                <Input
-                  id="coName"
-                  required
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="coRif">RIF</Label>
-                <Input id="coRif" value={rif} onChange={(e) => setRif(e.target.value)} />
-              </div>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label htmlFor="coPhone">Teléfono</Label>
-                <Input id="coPhone" value={phone} onChange={(e) => setPhone(e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="coAddr">Dirección</Label>
-                <Input id="coAddr" value={address} onChange={(e) => setAddress(e.target.value)} />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="coNote">Nota al pie en lista de precios</Label>
-              <Textarea
-                id="coNote"
-                rows={2}
-                placeholder="Ej. Precios sujetos a cambio sin previo aviso. Envíos gratis en la zona."
-                value={priceListNote}
-                onChange={(e) => setPriceListNote(e.target.value)}
-              />
-            </div>
-            <Button type="submit" variant="accent" disabled={saveSettings.isPending}>
-              {saveSettings.isPending ? "Guardando…" : "Guardar cambios"}
-            </Button>
-          </form>
-        </Panel>
       )}
 
       {activeTab === "categorias" && (
@@ -1294,147 +1338,196 @@ function Configuracion() {
       )}
 
       {activeTab === "respaldo" && me?.isAdmin && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Panel
-            title="Guardar respaldo manual"
-            description="Guarda una copia de productos, clientes, proveedores, ventas, compras y caja para restaurarla cuando lo necesites."
-          >
-            <form onSubmit={handleSaveManualBackup} className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="backupLabel">Nombre del respaldo (opcional)</Label>
-                <Input
-                  id="backupLabel"
-                  maxLength={80}
-                  placeholder="Ej. Antes de inventario, Cierre semanal…"
-                  value={backupLabel}
-                  onChange={(e) => setBackupLabel(e.target.value)}
-                />
-              </div>
-              <div className="flex flex-wrap gap-2.5">
-                <Button
-                  type="submit"
-                  variant="accent"
-                  disabled={savingManualBackup || exportingBackup || restoringBackup}
-                >
-                  <Save className="h-4 w-4" />
-                  {savingManualBackup ? "Guardando…" : "Guardar respaldo ahora"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleExportBackup}
-                  disabled={exportingBackup || savingManualBackup}
-                >
-                  <Download className="h-4 w-4" />
-                  {exportingBackup ? "Generando…" : "Descargar (.json)"}
-                </Button>
-                {!isSupabase && (
-                  <>
-                    <input
-                      ref={fileRef}
-                      type="file"
-                      accept="application/json,.json"
-                      className="hidden"
-                      onChange={handleRestoreFile}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => fileRef.current?.click()}
-                      disabled={restoringBackup || savingManualBackup}
-                    >
-                      <Upload className="h-4 w-4" />
-                      {restoringBackup ? "Restaurando…" : "Restaurar archivo (.json)"}
-                    </Button>
-                  </>
-                )}
-              </div>
-              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Database className="h-3.5 w-3.5 shrink-0" />
-                También puedes descargar el archivo JSON o restaurar una copia exportada desde otro
-                equipo.
-              </p>
-            </form>
-          </Panel>
-
-          <Panel
-            title="Respaldos anteriores"
-            description={
-              manualBackups.length > 0
-                ? `${manualBackups.length} ${manualBackups.length === 1 ? "copia guardada" : "copias guardadas"} para restaurar en un toque.`
-                : "Aquí aparecerán tus respaldos manuales para restaurar datos anteriores cuando quieras."
+        <div className="space-y-6">
+          <div
+            className={
+              backupNeedsAttention
+                ? "flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/40 bg-warning-soft/50 px-4 py-3 text-sm"
+                : "flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-success/30 bg-success-soft/40 px-4 py-3 text-sm"
             }
           >
-            {manualBackups.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-8 text-center">
-                <History className="mb-2 h-6 w-6 text-muted-foreground" />
-                <p className="text-sm font-medium">Sin respaldos manuales todavía</p>
-                <p className="mt-1 max-w-xs text-xs text-muted-foreground">
-                  Presiona «Guardar respaldo ahora» para conservar un punto de restauración.
-                </p>
-              </div>
-            ) : (
-              <div className="max-h-[420px] space-y-2.5 overflow-y-auto pr-1">
-                {manualBackups.map((bk) => (
-                  <div
-                    key={bk.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3"
+            <div className="flex items-center gap-2.5">
+              {backupNeedsAttention ? (
+                <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
+              )}
+              <p className="text-foreground">
+                {lastBackupAt ? (
+                  <>
+                    Último respaldo guardado/descargado:{" "}
+                    <b className="tabular">{fmtDateTime(lastBackupAt)}</b>
+                    {daysSinceBackup !== null && daysSinceBackup >= 7 && (
+                      <span className="ml-1.5 text-warning font-medium">
+                        (hace {daysSinceBackup} días — conviene actualizarlo)
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <b>Aún no hay respaldo registrado en este equipo.</b> Te recomendamos guardar o
+                    descargar una copia semanal.
+                  </>
+                )}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleExportBackup}
+              disabled={exportingBackup}
+            >
+              <Download className="h-3.5 w-3.5" /> Descargar copia ahora
+            </Button>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Panel
+              title="Guardar respaldo manual"
+              description="Guarda una copia de productos, clientes, proveedores, ventas, compras y caja para restaurarla cuando lo necesites."
+            >
+              <form onSubmit={handleSaveManualBackup} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="backupLabel">Nombre del respaldo (opcional)</Label>
+                  <Input
+                    id="backupLabel"
+                    maxLength={80}
+                    placeholder="Ej. Antes de inventario, Cierre semanal…"
+                    value={backupLabel}
+                    onChange={(e) => setBackupLabel(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  <Button
+                    type="submit"
+                    variant="accent"
+                    disabled={savingManualBackup || exportingBackup || restoringBackup}
                   >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold text-foreground">{bk.label}</p>
-                      <p className="text-xs text-muted-foreground">{fmtDateTime(bk.created_at)}</p>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground tabular">
-                        {bk.stats.products} prod. · {bk.stats.clients} clientes · {bk.stats.sales}{" "}
-                        ventas · {bk.stats.purchases} compras
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <ConfirmButton
-                        variant="outline"
-                        size="sm"
-                        disabled={restoringBackup}
-                        title={`¿Restaurar "${bk.label}"?`}
-                        description="Se restaurarán los productos, clientes, proveedores, ventas, compras y caja de esa fecha."
-                        confirmLabel="Restaurar"
-                        onConfirm={() => handleRestoreManualBackup(bk)}
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" /> Restaurar
-                      </ConfirmButton>
+                    <Save className="h-4 w-4" />
+                    {savingManualBackup ? "Guardando…" : "Guardar respaldo ahora"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleExportBackup}
+                    disabled={exportingBackup || savingManualBackup}
+                  >
+                    <Download className="h-4 w-4" />
+                    {exportingBackup ? "Generando…" : "Descargar (.json)"}
+                  </Button>
+                  {!isSupabase && (
+                    <>
+                      <input
+                        ref={fileRef}
+                        type="file"
+                        accept="application/json,.json"
+                        className="hidden"
+                        onChange={handleRestoreFile}
+                      />
                       <Button
                         type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="Descargar respaldo (.json)"
-                        onClick={() => {
-                          downloadBackupJson(
-                            bk.payloadJson,
-                            `respaldo-el-nonno-${bk.created_at.slice(0, 10)}.json`,
-                          );
-                          toast.success("Respaldo descargado");
-                        }}
+                        variant="outline"
+                        onClick={() => fileRef.current?.click()}
+                        disabled={restoringBackup || savingManualBackup}
                       >
-                        <Download className="h-4 w-4" />
+                        <Upload className="h-4 w-4" />
+                        {restoringBackup ? "Restaurando…" : "Restaurar archivo (.json)"}
                       </Button>
-                      <ConfirmButton
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-destructive"
-                        title={`¿Eliminar respaldo "${bk.label}"?`}
-                        confirmLabel="Eliminar"
-                        onConfirm={async () => {
-                          setManualBackups(deleteManualBackup(bk.id));
-                          toast.success("Respaldo eliminado");
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </ConfirmButton>
+                    </>
+                  )}
+                </div>
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Database className="h-3.5 w-3.5 shrink-0" />
+                  También puedes descargar el archivo JSON o restaurar una copia exportada desde
+                  otro equipo.
+                </p>
+              </form>
+            </Panel>
+
+            <Panel
+              title="Respaldos anteriores"
+              description={
+                manualBackups.length > 0
+                  ? `${manualBackups.length} ${manualBackups.length === 1 ? "copia guardada" : "copias guardadas"} para restaurar en un toque.`
+                  : "Aquí aparecerán tus respaldos manuales para restaurar datos anteriores cuando quieras."
+              }
+            >
+              {manualBackups.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-8 text-center">
+                  <History className="mb-2 h-6 w-6 text-muted-foreground" />
+                  <p className="text-sm font-medium">Sin respaldos manuales todavía</p>
+                  <p className="mt-1 max-w-xs text-xs text-muted-foreground">
+                    Presiona «Guardar respaldo ahora» para conservar un punto de restauración.
+                  </p>
+                </div>
+              ) : (
+                <div className="max-h-[420px] space-y-2.5 overflow-y-auto pr-1">
+                  {manualBackups.map((bk) => (
+                    <div
+                      key={bk.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold text-foreground">{bk.label}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {fmtDateTime(bk.created_at)}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground tabular">
+                          {bk.stats.products} prod. · {bk.stats.clients} clientes · {bk.stats.sales}{" "}
+                          ventas · {bk.stats.purchases} compras
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <ConfirmButton
+                          variant="outline"
+                          size="sm"
+                          disabled={restoringBackup}
+                          title={`¿Restaurar "${bk.label}"?`}
+                          description="Se restaurarán los productos, clientes, proveedores, ventas, compras y caja de esa fecha."
+                          confirmLabel="Restaurar"
+                          onConfirm={() => handleRestoreManualBackup(bk)}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" /> Restaurar
+                        </ConfirmButton>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          title="Descargar respaldo (.json)"
+                          onClick={() => {
+                            downloadBackupJson(
+                              bk.payloadJson,
+                              `respaldo-el-nonno-${bk.created_at.slice(0, 10)}.json`,
+                            );
+                            toast.success("Respaldo descargado");
+                          }}
+                        >
+                          <Download className="h-4 w-4" />
+                        </Button>
+                        <ConfirmButton
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-destructive"
+                          title={`¿Eliminar respaldo "${bk.label}"?`}
+                          confirmLabel="Eliminar"
+                          onConfirm={async () => {
+                            setManualBackups(deleteManualBackup(bk.id));
+                            toast.success("Respaldo eliminado");
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </ConfirmButton>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Panel>
+                  ))}
+                </div>
+              )}
+            </Panel>
+          </div>
+
+          <AuditTrailPanel />
         </div>
       )}
 
@@ -1567,9 +1660,7 @@ function Configuracion() {
                   <button
                     type="button"
                     className="font-semibold text-muted-foreground hover:text-foreground hover:underline"
-                    onClick={() =>
-                      setProfRoutes(["/mostrador", "/ventas", "/lista-precios", "/productos"])
-                    }
+                    onClick={() => setProfRoutes(["/mostrador", "/ventas", "/productos"])}
                   >
                     Solo mostrador
                   </button>

@@ -327,7 +327,7 @@ export function computeTotalsForPayment(
   subtotal: number,
   cartMod: Pick<SaleModifiers, "discountPct" | "discountUsd" | "applyIva" | "applyIgtf">,
   tender: Partial<Record<PaymentMethod, number>>,
-  autoTaxByMethod = true,
+  autoTaxByMethod = false,
 ): { breakdown: SaleTotalsBreakdown; activeModifier: ActiveSaleModifier } {
   const discCheck = computeSaleTotals(subtotal, {
     discountPct: cartMod.discountPct,
@@ -366,7 +366,13 @@ export function computeTotalsForPayment(
     return { breakdown: computeSaleTotals(subtotal, { applyIva: true }), activeModifier: "iva" };
   }
   if (cartMod.applyIgtf) {
-    return { breakdown: computeSaleTotals(subtotal, { applyIgtf: true }), activeModifier: "igtf" };
+    return {
+      breakdown: computeSaleTotals(subtotal, {
+        applyIgtf: true,
+        divisasBaseUsd: div > 0 ? Math.min(subtotal, div) : subtotal,
+      }),
+      activeModifier: "igtf",
+    };
   }
   return { breakdown: computeSaleTotals(subtotal, {}), activeModifier: "none" };
 }
@@ -377,7 +383,7 @@ export function computeFullMethodTarget(
   cartMod: Pick<SaleModifiers, "discountPct" | "discountUsd" | "applyIva" | "applyIgtf">,
   method: PaymentMethod,
   rate: number,
-  autoTaxByMethod = true,
+  autoTaxByMethod = false,
 ): { totalUsd: number; inputAmount: number; activeModifier: ActiveSaleModifier } {
   const dummyTender: Partial<Record<PaymentMethod, number>> =
     method === "divisas" ? { divisas: Math.max(1, subtotal * 1.1) } : { [method]: 1 };
@@ -390,6 +396,49 @@ export function computeFullMethodTarget(
   const inputAmount =
     method === "divisas" ? breakdown.total : round2(breakdown.total * (Number(rate) || 0));
   return { totalUsd: breakdown.total, inputAmount, activeModifier };
+}
+
+/**
+ * Generates the next deterministic sequential product code (e.g., PROD-0001, PROD-0002).
+ * Scans existing codes matching `<prefix>-<digits>` case-insensitively and skips any collision.
+ */
+export function nextSequentialProductCode(
+  existingCodes: readonly string[],
+  prefix = "PROD",
+): string {
+  const cleanPrefix = prefix.trim().toUpperCase() || "PROD";
+  const escaped = cleanPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`^${escaped}-(\\d+)$`, "i");
+  const used = new Set<string>();
+  let maxNum = 0;
+
+  for (const raw of existingCodes) {
+    const code = String(raw ?? "")
+      .trim()
+      .toUpperCase();
+    if (!code) continue;
+    used.add(code);
+    const match = pattern.exec(code);
+    if (match?.[1]) {
+      const n = Number.parseInt(match[1], 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+
+  let candidateNum = maxNum + 1;
+  while (true) {
+    const candidate = `${cleanPrefix}-${String(candidateNum).padStart(4, "0")}`;
+    if (!used.has(candidate)) return candidate;
+    candidateNum += 1;
+  }
+}
+
+/** Returns the saved rate on a sales document when valid, otherwise falls back to current rate. */
+export function resolveDocRate(docRate: number | null | undefined, fallbackRate: number): number {
+  const saved = Number(docRate ?? 0);
+  if (Number.isFinite(saved) && saved > 0) return saved;
+  const fallback = Number(fallbackRate ?? 0);
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : 1;
 }
 
 /**

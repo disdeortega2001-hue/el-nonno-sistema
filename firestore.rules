@@ -221,6 +221,17 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidProductCost(data, prodId) {
+      return data.keys().hasAll(['id', 'bizId', 'cost', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'bizId', 'cost', 'createdAt', 'updatedAt']) &&
+        data.id == prodId &&
+        isValidId(data.id) &&
+        data.bizId == 'el-nonno' &&
+        data.cost is number && data.cost >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidClient(data, clientId) {
       return data.keys().hasAll([
           'id', 'bizId', 'name', 'rif', 'phone', 'address',
@@ -645,6 +656,23 @@ service cloud.firestore {
       allow delete: if isAdminOrEmpleado() && isValidId(productId);
     }
 
+    match /product_costs/{productId} {
+      allow get: if isAdminOrEmpleado() && isValidId(productId);
+      allow list: if isAdminOrEmpleado() && resource.data.bizId == 'el-nonno';
+      allow create: if isAdminOrEmpleado() && isValidId(productId) &&
+        isValidProductCost(incoming(), productId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdminOrEmpleado() && isValidId(productId) &&
+        isValidProductCost(incoming(), productId) &&
+        incoming().id == existing().id &&
+        incoming().bizId == existing().bizId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['cost', 'updatedAt']);
+      allow delete: if isAdminOrEmpleado() && isValidId(productId);
+    }
+
     match /clients/{clientId} {
       allow get: if isActiveMember() && isValidId(clientId);
       allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
@@ -731,8 +759,8 @@ service cloud.firestore {
     }
 
     match /purchases/{purchaseId} {
-      allow get: if isActiveMember() && isValidId(purchaseId);
-      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow get: if isAdminOrEmpleado() && isValidId(purchaseId);
+      allow list: if isAdminOrEmpleado() && resource.data.bizId == 'el-nonno';
       allow create: if isAdminOrEmpleado() && isValidId(purchaseId) &&
         isValidPurchase(incoming(), purchaseId) &&
         incoming().created_by == request.auth.uid &&
@@ -769,8 +797,8 @@ service cloud.firestore {
     }
 
     match /cash_closings/{dayId} {
-      allow get: if isActiveMember() && isValidId(dayId);
-      allow list: if isActiveMember() && resource.data.bizId == 'el-nonno';
+      allow get: if isAdminOrEmpleado() && isValidId(dayId);
+      allow list: if isAdminOrEmpleado() && resource.data.bizId == 'el-nonno';
       allow create: if isAdminOrEmpleado() && isValidId(dayId) &&
         isValidCashClosing(incoming(), dayId) &&
         incoming().createdAt == request.time &&

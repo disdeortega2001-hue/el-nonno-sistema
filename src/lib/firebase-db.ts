@@ -932,11 +932,117 @@ export async function fetchCategoriesFirebase(): Promise<Category[]> {
     .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
 }
 
-export async function fetchProductsFirebase(): Promise<Product[]> {
+let canReadProductCostsFlag = false;
+let migrationRanForUid: string | null = null;
+
+export function setCanReadProductCosts(allowed: boolean) {
+  canReadProductCostsFlag = allowed;
+  if (!allowed) migrationRanForUid = null;
+}
+
+export function mapProductCostDoc(id: string, raw: DocumentData): { id: string; cost: number } {
+  return {
+    id,
+    cost: Math.max(0, Number(raw["cost"] ?? 0)),
+  };
+}
+
+export async function fetchProductCostsFirebase(): Promise<Map<string, number>> {
+  const docs = await listBizCollection("product_costs", 1000);
+  const map = new Map<string, number>();
+  for (const d of docs) {
+    const parsed = mapProductCostDoc(d.id, d.data());
+    map.set(parsed.id, parsed.cost);
+  }
+  return map;
+}
+
+export function mergeProductCosts(products: Product[], costs: Map<string, number>): Product[] {
+  if (costs.size === 0) return products;
+  return products.map((p) => {
+    const protectedCost = costs.get(p.id);
+    if (protectedCost === undefined) return p;
+    return { ...p, cost: protectedCost };
+  });
+}
+
+export async function migrateLegacyProductCostsFirebase(): Promise<number> {
+  const uid = auth.currentUser?.uid ?? null;
+  if (!uid || !canReadProductCostsFlag || migrationRanForUid === uid) return 0;
+  migrationRanForUid = uid;
+  try {
+    const [prodDocs, costDocs] = await Promise.all([
+      listBizCollection("products", 1000),
+      listBizCollection("product_costs", 1000),
+    ]);
+    const existingCosts = new Map<string, number>();
+    for (const d of costDocs) {
+      existingCosts.set(d.id, Math.max(0, Number(d.data()["cost"] ?? 0)));
+    }
+
+    const createCostOps: ((b: ReturnType<typeof writeBatch>) => void)[] = [];
+    const zeroProdOps: ((b: ReturnType<typeof writeBatch>) => void)[] = [];
+
+    for (const d of prodDocs) {
+      const legacyCost = Math.max(0, Number(d.data()["cost"] ?? 0));
+      if (legacyCost <= 0) continue;
+      if (!existingCosts.has(d.id)) {
+        createCostOps.push((b) =>
+          b.set(doc(db, "product_costs", d.id), {
+            id: d.id,
+            bizId: BIZ_ID,
+            cost: legacyCost,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        );
+      }
+      zeroProdOps.push((b) =>
+        b.update(doc(db, "products", d.id), {
+          cost: 0,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    }
+
+    const commitOps = async (ops: ((b: ReturnType<typeof writeBatch>) => void)[]) => {
+      for (let i = 0; i < ops.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const fn of ops.slice(i, i + 400)) fn(batch);
+        await batch.commit();
+      }
+    };
+
+    // Always write /product_costs first so live cost data can never be lost
+    if (createCostOps.length > 0) {
+      await commitOps(createCostOps);
+    }
+    if (zeroProdOps.length > 0) {
+      await commitOps(zeroProdOps);
+    }
+    return zeroProdOps.length;
+  } catch (err) {
+    // Allow retry on next session load if transient error occurred
+    migrationRanForUid = null;
+    console.warn("[migrateLegacyProductCosts]", err);
+    return 0;
+  }
+}
+
+export async function fetchProductsFirebase(
+  includeCosts = canReadProductCostsFlag,
+): Promise<Product[]> {
   const docs = await listBizCollection("products", 1000);
-  return docs
+  const products = docs
     .map((d) => mapProductDoc(d.id, d.data()))
     .sort((a, b) => a.name.localeCompare(b.name));
+  if (!includeCosts) return products;
+  try {
+    const costMap = await fetchProductCostsFirebase();
+    return mergeProductCosts(products, costMap);
+  } catch {
+    return products;
+  }
 }
 
 export async function fetchClientsFirebase(): Promise<Client[]> {
@@ -1700,12 +1806,26 @@ export const firebaseApi = {
         if (!supSnap.exists()) throw new Error("Elige un proveedor.");
 
         const uniqueProdIds = [...new Set(v.items.map((it) => it.product_id))];
-        const prodSnaps = new Map<string, { ref: ReturnType<typeof doc>; stock: number }>();
+        const prodSnaps = new Map<
+          string,
+          {
+            ref: ReturnType<typeof doc>;
+            costRef: ReturnType<typeof doc>;
+            stock: number;
+            hasCostDoc: boolean;
+          }
+        >();
         for (const pid of uniqueProdIds) {
           const pRef = doc(db, "products", pid);
-          const pSnap = await tx.get(pRef);
+          const cRef = doc(db, "product_costs", pid);
+          const [pSnap, cSnap] = await Promise.all([tx.get(pRef), tx.get(cRef)]);
           if (pSnap.exists()) {
-            prodSnaps.set(pid, { ref: pRef, stock: Number(pSnap.data()["stock"] ?? 0) });
+            prodSnaps.set(pid, {
+              ref: pRef,
+              costRef: cRef,
+              stock: Number(pSnap.data()["stock"] ?? 0),
+              hasCostDoc: cSnap.exists(),
+            });
           }
         }
 
@@ -1791,11 +1911,26 @@ export const firebaseApi = {
         for (const [pid, delta] of stockDelta.entries()) {
           const pInfo = prodSnaps.get(pid);
           if (pInfo) {
+            const newCost = Math.max(0, lastCost.get(pid) ?? 0);
             tx.update(pInfo.ref, {
               stock: round3(pInfo.stock + delta),
-              cost: lastCost.get(pid) ?? 0,
+              cost: 0,
               updatedAt: serverTimestamp(),
             });
+            if (pInfo.hasCostDoc) {
+              tx.update(pInfo.costRef, {
+                cost: newCost,
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              tx.set(pInfo.costRef, {
+                id: pid,
+                bizId: BIZ_ID,
+                cost: newCost,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
           }
         }
       });
@@ -1927,17 +2062,21 @@ export const firebaseApi = {
     try {
       if (table === "products") {
         const code = clip(row["code"], 64);
-        const existingProds = await fetchProductsFirebase();
+        const existingProds = await fetchProductsFirebase(false);
         if (existingProds.some((p) => p.id !== id && p.code.toLowerCase() === code.toLowerCase())) {
           throw new Error("Ya existe un producto con ese código.");
         }
+        const costRef = doc(db, "product_costs", id);
+        const hasCostField = "cost" in row;
+        const safeCost = Math.max(0, Number(row["cost"] ?? 0));
         if (isUpdate) {
           const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
           if ("code" in row) patch["code"] = code;
           if ("name" in row) patch["name"] = clip(row["name"], 200);
           if ("category_id" in row) patch["category_id"] = safeIdOrNull(row["category_id"]);
           if ("unit" in row) patch["unit"] = clip(row["unit"] || "und", 24);
-          if ("cost" in row) patch["cost"] = Math.max(0, Number(row["cost"] ?? 0));
+          // Always keep products.cost zeroed; sensitive cost lives in /product_costs/{id}
+          if (hasCostField) patch["cost"] = 0;
           if ("price_detal" in row)
             patch["price_detal"] = Math.max(0, Number(row["price_detal"] ?? 0));
           if ("price_mayor" in row)
@@ -1950,6 +2089,20 @@ export const firebaseApi = {
               ? row["presentations"].slice(0, 30)
               : [];
           await updateDoc(ref, patch);
+          if (hasCostField) {
+            const cSnap = await getDoc(costRef);
+            if (cSnap.exists()) {
+              await updateDoc(costRef, { cost: safeCost, updatedAt: serverTimestamp() });
+            } else {
+              await setDoc(costRef, {
+                id,
+                bizId: BIZ_ID,
+                cost: safeCost,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
         } else {
           await setDoc(ref, {
             id,
@@ -1958,7 +2111,7 @@ export const firebaseApi = {
             name: clip(row["name"], 200),
             category_id: safeIdOrNull(row["category_id"]),
             unit: clip(row["unit"] || "und", 24),
-            cost: Math.max(0, Number(row["cost"] ?? 0)),
+            cost: 0,
             price_detal: Math.max(0, Number(row["price_detal"] ?? 0)),
             price_mayor: Math.max(0, Number(row["price_mayor"] ?? 0)),
             stock: Number(row["stock"] ?? 0),
@@ -1970,9 +2123,24 @@ export const firebaseApi = {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+          await setDoc(costRef, {
+            id,
+            bizId: BIZ_ID,
+            cost: safeCost,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
         }
         const saved = await getDoc(ref);
-        return saved.exists() ? mapProductDoc(saved.id, saved.data()) : null;
+        if (!saved.exists()) return null;
+        const mapped = mapProductDoc(saved.id, saved.data());
+        if (hasCostField) return { ...mapped, cost: safeCost };
+        if (canReadProductCostsFlag) {
+          const cSnap = await getDoc(costRef).catch(() => null);
+          if (cSnap?.exists())
+            return { ...mapped, cost: Math.max(0, Number(cSnap.data()["cost"] ?? 0)) };
+        }
+        return mapped;
       }
 
       if (table === "categories") {
@@ -2187,6 +2355,9 @@ export const firebaseApi = {
     requireActiveUid();
     try {
       await deleteDoc(doc(db, table, id));
+      if (table === "products") {
+        await deleteDoc(doc(db, "product_costs", id)).catch(() => {});
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `${table}/${id}`);
     }
@@ -3144,6 +3315,7 @@ export const firebaseApi = {
       settings,
       categories,
       products,
+      productCostMap,
       clients,
       suppliers,
       sales_docs,
@@ -3156,7 +3328,8 @@ export const firebaseApi = {
     ] = await Promise.all([
       getDoc(doc(db, "settings", "main")),
       fetchCategoriesFirebase(),
-      fetchProductsFirebase(),
+      fetchProductsFirebase(false),
+      fetchProductCostsFirebase().catch(() => new Map<string, number>()),
       fetchClientsFirebase(),
       fetchSuppliersFirebase(),
       fetchSalesDocsFirebase(),
@@ -3177,20 +3350,27 @@ export const firebaseApi = {
         }
       : { cotizacion: 0, pedido: 0, factura: 0, compra: 0 };
 
-    const packedProducts = products.map((p) => ({
+    const mergedProducts = mergeProductCosts(products, productCostMap);
+    const packedProducts = mergedProducts.map((p) => ({
       ...p,
       presentations: packProductPresentations(p.presentations, p.meta ?? {}),
+    }));
+    const product_costs = mergedProducts.map((p) => ({
+      id: p.id,
+      bizId: BIZ_ID,
+      cost: Math.max(0, Number(p.cost ?? 0)),
     }));
 
     return JSON.stringify(
       {
-        version: 1,
+        version: 2,
         exported_at: new Date().toISOString(),
         seq,
         tables: {
           settings: settings.exists() ? [settings.data()] : [],
           categories,
           products: packedProducts,
+          product_costs,
           clients,
           suppliers,
           sales_docs,
@@ -3295,6 +3475,7 @@ export const firebaseApi = {
       "purchases",
       "sales_docs",
       "cash_closings",
+      "product_costs",
       "products",
       "categories",
       "clients",
@@ -3416,12 +3597,22 @@ export const firebaseApi = {
       }
       await commitOps(supOps);
 
+      const costFromBackup = new Map<string, number>();
+      for (const c of parsed.tables["product_costs"] ?? []) {
+        const cid = safeIdOrNull(c["id"]);
+        if (cid) costFromBackup.set(cid, Math.max(0, Number(c["cost"] ?? 0)));
+      }
+
       const prodIds = new Set<string>();
       const prodOps: ((batch: ReturnType<typeof writeBatch>) => void)[] = [];
+      const costOps: ((batch: ReturnType<typeof writeBatch>) => void)[] = [];
       for (const p of parsed.tables["products"] ?? []) {
         const id = safeIdOrNull(p["id"]) ?? newId();
         prodIds.add(id);
         const catId = safeIdOrNull(p["category_id"]);
+        const restoredCost = costFromBackup.has(id)
+          ? (costFromBackup.get(id) ?? 0)
+          : Math.max(0, Number(p["cost"] ?? 0));
         prodOps.push((b) =>
           b.set(doc(db, "products", id), {
             id,
@@ -3430,7 +3621,7 @@ export const firebaseApi = {
             name: clip(p["name"] || "Producto", 200),
             category_id: catId && catIds.has(catId) ? catId : null,
             unit: clip(p["unit"] || "und", 24),
-            cost: Math.max(0, Number(p["cost"] ?? 0)),
+            cost: 0,
             price_detal: Math.max(0, Number(p["price_detal"] ?? 0)),
             price_mayor: Math.max(0, Number(p["price_mayor"] ?? 0)),
             stock: Number(p["stock"] ?? 0),
@@ -3441,8 +3632,18 @@ export const firebaseApi = {
             updatedAt: serverTimestamp(),
           }),
         );
+        costOps.push((b) =>
+          b.set(doc(db, "product_costs", id), {
+            id,
+            bizId: BIZ_ID,
+            cost: restoredCost,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        );
       }
       await commitOps(prodOps);
+      await commitOps(costOps);
 
       const docIds = new Set<string>();
       const docOps: ((batch: ReturnType<typeof writeBatch>) => void)[] = [];

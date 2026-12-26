@@ -194,7 +194,7 @@ export function Segmented<T extends string>({
   return (
     <div
       className={cn(
-        "inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border bg-muted/75 p-1 sm:flex-wrap",
+        "no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden rounded-xl border bg-muted/75 p-1 sm:flex-wrap",
         className,
       )}
     >
@@ -213,6 +213,79 @@ export function Segmented<T extends string>({
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Minimalist underline tab bar shared across modules for consistent calm navigation. */
+export function UnderlineTabs<T extends string>({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+  className,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: {
+    value: T;
+    label: ReactNode;
+    count?: number | undefined;
+    icon?: ComponentType<{ className?: string }>;
+  }[];
+  ariaLabel?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className={cn(
+        "no-scrollbar flex max-w-full items-center gap-5 overflow-x-auto overflow-y-hidden border-b border-border/70 px-4 sm:px-5",
+        className,
+      )}
+    >
+      {options.map((o) => {
+        const active = value === o.value;
+        const Icon = o.icon;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-3 text-sm transition-colors",
+              active
+                ? "border-accent font-semibold text-foreground"
+                : "border-transparent font-medium text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {Icon && (
+              <Icon
+                className={cn(
+                  "h-4 w-4 shrink-0",
+                  active ? "text-foreground" : "text-muted-foreground",
+                )}
+              />
+            )}
+            <span>{o.label}</span>
+            {o.count !== undefined && o.count > 0 && (
+              <span
+                className={cn(
+                  "text-xs tabular",
+                  active
+                    ? "font-semibold text-accent-foreground/80 dark:text-accent"
+                    : "font-normal text-muted-foreground",
+                )}
+              >
+                {o.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

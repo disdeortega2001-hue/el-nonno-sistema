@@ -46,12 +46,13 @@ import {
   whatsappUrl,
 } from "@/lib/format";
 import { packDocNote, unpackClient, unpackDocNote, type DeliveryNoteMeta } from "@/lib/meta";
-import { balance, methodLabel } from "@/lib/pricing";
+import { balance, methodLabel, resolveDocRate } from "@/lib/pricing";
 import { escapeHtml, printHtml, printTicketHtml } from "@/lib/print";
 import { getPermissions, getPermissionsForProfile } from "@/lib/roles";
 import logo from "@/assets/nonno-logo.webp";
 
 export function docText(doc: SalesDoc, settings: Settings | undefined, rate: number) {
+  const effectiveRate = resolveDocRate(doc.rate, rate);
   const { note, meta } = unpackDocNote(doc.note);
   const lines = [
     `*${settings?.company_name ?? "El Nonno"}*`,
@@ -68,10 +69,14 @@ export function docText(doc: SalesDoc, settings: Settings | undefined, rate: num
     lines.push(`Descuento: -${fmtUsd(meta.discountUsd)}`);
   if (meta.ivaUsd && meta.ivaUsd > 0) lines.push(`IVA (16%): ${fmtUsd(meta.ivaUsd)}`);
   if (meta.igtfUsd && meta.igtfUsd > 0) lines.push(`IGTF (3%): ${fmtUsd(meta.igtfUsd)}`);
-  lines.push(`*Total: ${fmtUsd(doc.total_usd)}* (${fmtBs(usdToBs(Number(doc.total_usd), rate))})`);
+  lines.push(
+    `*Total: ${fmtUsd(doc.total_usd)}* (${fmtBs(usdToBs(Number(doc.total_usd), effectiveRate))})`,
+  );
   if (doc.kind === "factura" && balance(doc) > 0) lines.push(`Pendiente: ${fmtUsd(balance(doc))}`);
   if (note) lines.push(`Nota: ${note}`);
-  lines.push(`Tasa BCV: Bs ${rate.toLocaleString("de-DE", { maximumFractionDigits: 4 })}`);
+  lines.push(
+    `Tasa de la venta: Bs ${effectiveRate.toLocaleString("de-DE", { maximumFractionDigits: 4 })}`,
+  );
   return lines.join("\n");
 }
 
@@ -487,7 +492,10 @@ export function DocDialog({
                 {fmtUsd(doc.total_usd)}
               </p>
               <p className="text-xs text-panel-muted tabular">
-                {fmtBs(usdToBs(Number(doc.total_usd), rate))} a la tasa de hoy
+                {fmtBs(usdToBs(Number(doc.total_usd), resolveDocRate(doc.rate, rate)))}{" "}
+                {Number(doc.rate) > 0
+                  ? `(tasa de la venta: Bs ${Number(doc.rate).toLocaleString("de-DE", { maximumFractionDigits: 4 })})`
+                  : "(tasa de hoy)"}
               </p>
             </div>
             {doc.kind === "factura" && (

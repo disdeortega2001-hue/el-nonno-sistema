@@ -6,7 +6,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  KeyRound,
   Lock,
   LogIn,
   RotateCcw,
@@ -437,44 +436,28 @@ function AuthPage() {
                             ¿Olvidaste tu usuario?
                           </button>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Select
-                            value={selectedCloudOption}
-                            onValueChange={handleSelectCloudOption}
+                        <Select value={selectedCloudOption} onValueChange={handleSelectCloudOption}>
+                          <SelectTrigger
+                            id="cloudUserSelect"
+                            className="h-11 w-full border-border bg-background font-display text-base font-bold uppercase tracking-wide text-foreground"
                           >
-                            <SelectTrigger
-                              id="cloudUserSelect"
-                              className="h-11 min-w-0 flex-1 border-panel/30 bg-panel/5 font-display text-base font-bold uppercase tracking-wide text-foreground"
-                            >
-                              <SelectValue placeholder="Selecciona un usuario">
-                                {selectedCloudOption === CUSTOM_EMAIL_VALUE
-                                  ? "Otro usuario…"
-                                  : activeCloudPreset
-                                    ? activeCloudPreset.fullName.toUpperCase()
-                                    : "Selecciona un usuario"}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              {CLOUD_QUICK_USERS.map((u) => (
-                                <SelectItem key={u.id} value={u.username} className="font-semibold">
-                                  {u.fullName.toUpperCase()}
-                                </SelectItem>
-                              ))}
-                              <SelectItem value={CUSTOM_EMAIL_VALUE}>Otro usuario…</SelectItem>
-                            </SelectContent>
-                          </Select>
-                          <div
-                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border bg-muted/50 text-foreground"
-                            aria-hidden="true"
-                          >
-                            <UserRound className="h-5 w-5" />
-                          </div>
-                        </div>
-                        {activeCloudPreset && (
-                          <p className="text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            {activeCloudPreset.fullName}
-                          </p>
-                        )}
+                            <SelectValue placeholder="Selecciona un usuario">
+                              {selectedCloudOption === CUSTOM_EMAIL_VALUE
+                                ? "Otro usuario…"
+                                : activeCloudPreset
+                                  ? activeCloudPreset.fullName.toUpperCase()
+                                  : "Selecciona un usuario"}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            {CLOUD_QUICK_USERS.map((u) => (
+                              <SelectItem key={u.id} value={u.username} className="font-semibold">
+                                {u.fullName.toUpperCase()}
+                              </SelectItem>
+                            ))}
+                            <SelectItem value={CUSTOM_EMAIL_VALUE}>Otro usuario…</SelectItem>
+                          </SelectContent>
+                        </Select>
                       </div>
                     )}
 
@@ -683,43 +666,35 @@ function AuthPage() {
                                 </button>
                               )}
                             </div>
-                            <div className="flex items-center gap-2">
-                              <div className="relative min-w-0 flex-1">
-                                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                <Input
-                                  ref={passwordRef}
-                                  id="password"
-                                  type={showPassword ? "text" : "password"}
-                                  required
-                                  minLength={minPassLen}
-                                  autoComplete={
-                                    mode === "activate_owner" ? "new-password" : "current-password"
-                                  }
-                                  placeholder="Ingresa tu clave"
-                                  value={password}
-                                  onChange={(e) => setPassword(e.target.value)}
-                                  className="h-11 pl-9 pr-10"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => setShowPassword((v) => !v)}
-                                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-muted-foreground hover:text-foreground"
-                                  aria-label={showPassword ? "Ocultar clave" : "Ver clave"}
-                                  title={showPassword ? "Ocultar clave" : "Ver clave"}
-                                >
-                                  {showPassword ? (
-                                    <EyeOff className="h-4 w-4" />
-                                  ) : (
-                                    <Eye className="h-4 w-4" />
-                                  )}
-                                </button>
-                              </div>
-                              <div
-                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border bg-muted/50 text-foreground"
-                                aria-hidden="true"
+                            <div className="relative">
+                              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                              <Input
+                                ref={passwordRef}
+                                id="password"
+                                type={showPassword ? "text" : "password"}
+                                required
+                                minLength={minPassLen}
+                                autoComplete={
+                                  mode === "activate_owner" ? "new-password" : "current-password"
+                                }
+                                placeholder="Ingresa tu clave"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                className="h-11 pl-9 pr-10"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowPassword((v) => !v)}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-muted-foreground hover:text-foreground"
+                                aria-label={showPassword ? "Ocultar clave" : "Ver clave"}
+                                title={showPassword ? "Ocultar clave" : "Ver clave"}
                               >
-                                <KeyRound className="h-5 w-5" />
-                              </div>
+                                {showPassword ? (
+                                  <EyeOff className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                              </button>
                             </div>
                           </div>
                         )}
@@ -804,8 +779,8 @@ function AuthPage() {
                     )}
                   </form>
 
-                  <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs text-muted-foreground">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <div className="mt-5 flex items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">
+                    <div className="flex min-w-0 flex-col gap-1">
                       {mode === "login" ? (
                         <>
                           <span className="inline-flex items-center gap-1.5">
@@ -815,7 +790,7 @@ function AuthPage() {
                           {firebaseMode && (
                             <button
                               type="button"
-                              className="font-semibold text-foreground underline-offset-4 hover:underline"
+                              className="w-fit font-semibold text-foreground underline-offset-4 hover:underline"
                               onClick={() => handleSwitchMode("activate_owner")}
                             >
                               Primer acceso del Directivo
@@ -825,7 +800,7 @@ function AuthPage() {
                       ) : (
                         <button
                           type="button"
-                          className="font-semibold text-foreground underline-offset-4 hover:underline"
+                          className="w-fit font-semibold text-foreground underline-offset-4 hover:underline"
                           onClick={() => handleSwitchMode("login")}
                         >
                           Volver a iniciar sesión

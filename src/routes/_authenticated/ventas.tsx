@@ -7,6 +7,7 @@ import {
   FileText,
   HandCoins,
   Plus,
+  Printer,
   ReceiptText,
   RotateCcw,
   Search,
@@ -24,10 +25,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { PageHeader, StatCard, StatusBadge } from "@/components/app/ui-bits";
+import { PageHeader, StatCard, StatusBadge, UnderlineTabs } from "@/components/app/ui-bits";
 import { IconBadge, type IconTone } from "@/components/app/ModernIcons";
 import { ensureAll, pageHead, RouteError, RouteNotFound } from "@/components/app/route-bits";
-import { DocDialog } from "@/components/app/DocDialog";
+import { DocDialog, printDoc } from "@/components/app/DocDialog";
+import { PorCobrarPanel } from "@/components/app/PorCobrarPanel";
 import {
   clientsQuery,
   meQuery,
@@ -38,20 +40,21 @@ import {
   type SalesDoc,
 } from "@/lib/db";
 import { fmtBs, fmtDate, fmtUsd, localDay, round2, usdToBs } from "@/lib/format";
-import { balance } from "@/lib/pricing";
+import { balance, resolveDocRate } from "@/lib/pricing";
 import { getPermissions, getPermissionsForProfile } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
-const KINDS = ["cotizacion", "pedido", "factura"] as const;
-type Kind = (typeof KINDS)[number];
+const TABS = ["cotizacion", "pedido", "factura", "por-cobrar"] as const;
+type VentasTab = (typeof TABS)[number];
+type Kind = "cotizacion" | "pedido" | "factura";
 
 const searchSchema = z.object({
-  tab: fallback(z.enum(KINDS), "factura").default("factura"),
+  tab: fallback(z.enum(TABS), "factura").default("factura"),
 });
 
 export const Route = createFileRoute("/_authenticated/ventas")({
   validateSearch: zodValidator(searchSchema),
-  head: () => pageHead("Ventas", "Cotizaciones, pedidos y facturas."),
+  head: () => pageHead("Ventas", "Cotizaciones, pedidos, facturas y cuentas por cobrar."),
   loader: ({ context }) =>
     ensureAll(context.queryClient, [
       settingsQuery,
@@ -94,7 +97,7 @@ const DEFAULT_STATUS: Record<Kind, string> = {
 };
 
 const TAB_META: Record<
-  Kind,
+  VentasTab,
   {
     label: string;
     newLabel: string;
@@ -128,6 +131,14 @@ const TAB_META: Record<
     icon: ReceiptText,
     tone: "navy",
   },
+  "por-cobrar": {
+    label: "Por cobrar",
+    newLabel: "Nueva factura",
+    emptyTitle: "Nadie te debe nada",
+    emptyHint: "Cuando vendas a crédito, las facturas aparecerán aquí.",
+    icon: HandCoins,
+    tone: "warning",
+  },
 };
 
 function Ventas() {
@@ -135,31 +146,64 @@ function Ventas() {
   const navigate = Route.useNavigate();
   const { data: settings } = useSuspenseQuery(settingsQuery);
   const { data: docs } = useSuspenseQuery(salesDocsQuery);
+  const { data: clients } = useSuspenseQuery(clientsQuery);
+  const { data: payments } = useSuspenseQuery(paymentsQuery);
   const { data: profiles } = useSuspenseQuery(profilesQuery);
   const { data: me } = useSuspenseQuery(meQuery);
   const rate = Number(settings.rate);
   const perms = me?.profileDef
     ? getPermissionsForProfile(me.profileDef)
     : getPermissions(me?.roleKind ?? "empleado");
-  const tab: Kind = !perms.canReserveOrders && rawTab === "pedido" ? "cotizacion" : rawTab;
+  const tab: VentasTab =
+    !perms.canReserveOrders && rawTab === "pedido"
+      ? "cotizacion"
+      : !perms.canCollectDebt && rawTab === "por-cobrar"
+        ? "factura"
+        : rawTab;
+  const docTab: Kind = tab === "por-cobrar" ? "factura" : tab;
   const [status, setStatus] = useState<Record<Kind, string>>(DEFAULT_STATUS);
   const [sellerFilter, setSellerFilter] = useState<string>("all");
+  const [datePreset, setDatePreset] = useState<"all" | "hoy" | "ayer" | "semana" | "rango">("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(30);
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const open = docs.find((d) => d.id === openId) ?? null;
 
+  const clientById = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients]);
   const sellerNames = useMemo(() => {
     const m = new Map<string, string>();
     for (const p of profiles) m.set(p.id, p.display_name || p.email || "Usuario");
     return m;
   }, [profiles]);
 
+  function quickReprint(d: SalesDoc) {
+    const docClient = d.client_id ? clientById.get(d.client_id) : undefined;
+    const docPayments = payments.filter((p) => p.doc_id === d.id);
+    const sellerName = d.created_by ? sellerNames.get(d.created_by) : undefined;
+    printDoc(d, settings, {
+      format: "ticket",
+      client: docClient,
+      payments: docPayments,
+      sellerName,
+    });
+  }
+
   const counts = useMemo(() => {
-    const c: Record<Kind, number> = { cotizacion: 0, pedido: 0, factura: 0 };
+    const c: Record<VentasTab, number> = {
+      cotizacion: 0,
+      pedido: 0,
+      factura: 0,
+      "por-cobrar": 0,
+    };
     for (const d of docs) {
       if (d.kind === "cotizacion" && d.status === "abierta") c.cotizacion++;
       if (d.kind === "pedido" && d.status === "por_facturar") c.pedido++;
-      if (d.kind === "factura" && d.status === "pendiente") c.factura++;
+      if (d.kind === "factura" && d.status === "pendiente") {
+        c.factura++;
+        c["por-cobrar"]++;
+      }
     }
     return c;
   }, [docs]);
@@ -179,20 +223,43 @@ function Ventas() {
     };
   }, [docs, counts]);
 
+  const dateBounds = useMemo(() => {
+    const today = localDay();
+    if (datePreset === "hoy") return { from: today, to: today };
+    if (datePreset === "ayer") {
+      const y = new Date();
+      y.setDate(y.getDate() - 1);
+      const day = localDay(y);
+      return { from: day, to: day };
+    }
+    if (datePreset === "semana") {
+      const w = new Date();
+      w.setDate(w.getDate() - 6);
+      return { from: localDay(w), to: today };
+    }
+    if (datePreset === "rango") return { from: dateFrom, to: dateTo };
+    return { from: "", to: "" };
+  }, [datePreset, dateFrom, dateTo]);
+
   const baseTabDocs = useMemo(() => {
     const s = q.trim().toLowerCase();
     return docs.filter((d) => {
+      if (d.kind !== docTab) return false;
+      if (sellerFilter !== "all" && d.created_by !== sellerFilter) return false;
+      if (dateBounds.from || dateBounds.to) {
+        const day = localDay(d.created_at);
+        if (dateBounds.from && day < dateBounds.from) return false;
+        if (dateBounds.to && day > dateBounds.to) return false;
+      }
+      if (!s) return true;
       const seller = d.created_by ? (sellerNames.get(d.created_by) ?? "") : "";
       return (
-        d.kind === tab &&
-        (sellerFilter === "all" || d.created_by === sellerFilter) &&
-        (!s ||
-          d.number.toLowerCase().includes(s) ||
-          d.client_name.toLowerCase().includes(s) ||
-          seller.toLowerCase().includes(s))
+        d.number.toLowerCase().includes(s) ||
+        d.client_name.toLowerCase().includes(s) ||
+        seller.toLowerCase().includes(s)
       );
     });
-  }, [docs, tab, sellerFilter, q, sellerNames]);
+  }, [docs, docTab, sellerFilter, dateBounds, q, sellerNames]);
 
   const statusCounts = useMemo(() => {
     const m = new Map<string, number>();
@@ -204,28 +271,40 @@ function Ventas() {
   }, [baseTabDocs]);
 
   const list = useMemo(() => {
-    const st = status[tab];
+    const st = status[docTab];
     return st === "all" ? baseTabDocs : baseTabDocs.filter((d) => d.status === st);
-  }, [baseTabDocs, tab, status]);
+  }, [baseTabDocs, docTab, status]);
 
-  const sum = round2(
-    list
-      .filter((d) => d.status !== "anulada" && d.status !== "cancelada" && d.status !== "cancelado")
-      .reduce((a, d) => a + Number(d.total_usd), 0),
+  const activeList = list.filter(
+    (d) => d.status !== "anulada" && d.status !== "cancelada" && d.status !== "cancelado",
+  );
+  const sum = round2(activeList.reduce((a, d) => a + Number(d.total_usd), 0));
+  const sumBs = round2(
+    activeList.reduce((a, d) => a + usdToBs(Number(d.total_usd), resolveDocRate(d.rate, rate)), 0),
   );
 
-  const visibleKinds: Kind[] = perms.canReserveOrders
-    ? ["cotizacion", "pedido", "factura"]
-    : ["cotizacion", "factura"];
+  const visibleTabs: VentasTab[] = [
+    "factura",
+    ...(perms.canCollectDebt ? (["por-cobrar"] as const) : []),
+    ...(perms.canReserveOrders ? (["pedido"] as const) : []),
+    "cotizacion",
+  ];
   const hasFilters =
-    q.trim().length > 0 || sellerFilter !== "all" || status[tab] !== DEFAULT_STATUS[tab];
+    q.trim().length > 0 ||
+    sellerFilter !== "all" ||
+    datePreset !== "all" ||
+    status[docTab] !== DEFAULT_STATUS[docTab];
   const meta = TAB_META[tab];
   const EmptyIcon = meta.icon;
 
   function resetFilters() {
     setQ("");
     setSellerFilter("all");
-    setStatus((prev) => ({ ...prev, [tab]: DEFAULT_STATUS[tab] }));
+    setDatePreset("all");
+    setDateFrom("");
+    setDateTo("");
+    setVisibleLimit(30);
+    setStatus((prev) => ({ ...prev, [docTab]: DEFAULT_STATUS[docTab] }));
   }
 
   return (
@@ -237,13 +316,13 @@ function Ventas() {
         subtitle={
           perms.isVendedor
             ? "Consulta y crea cotizaciones o facturas. Toca un documento para imprimirlo, editarlo o facturarlo."
-            : "Cotiza, aparta pedidos y factura. Toca un documento para editarlo, imprimirlo o gestionar devoluciones."
+            : "Facturas, cuentas por cobrar, pedidos y cotizaciones en un solo módulo."
         }
         actions={
           <Button variant="accent" asChild>
-            {tab === "factura" ? (
+            {tab === "factura" || tab === "por-cobrar" ? (
               <Link to="/mostrador">
-                <Plus className="h-4 w-4" /> {meta.newLabel}
+                <Plus className="h-4 w-4" /> Nueva factura
               </Link>
             ) : (
               <Link to="/ventas/nuevo" search={{ tipo: tab }}>
@@ -288,50 +367,24 @@ function Ventas() {
       </div>
 
       <section className="overflow-hidden rounded-2xl border bg-card shadow-card">
-        {/* Portal Channel Tabs */}
-        <div className="flex items-end gap-1.5 overflow-x-auto border-b bg-muted/35 px-3 pt-2.5 sm:px-5">
-          {visibleKinds.map((k) => {
+        {/* Clean unified underline tabs */}
+        <UnderlineTabs<VentasTab>
+          value={tab}
+          onChange={(next) => {
+            setVisibleLimit(30);
+            navigate({ search: { tab: next } });
+          }}
+          ariaLabel="Secciones de ventas"
+          options={visibleTabs.map((k) => {
             const m = TAB_META[k];
-            const TabIcon = m.icon;
-            const active = tab === k;
-            const badgeCount = counts[k];
-            return (
-              <button
-                key={k}
-                type="button"
-                onClick={() => navigate({ search: { tab: k } })}
-                className={cn(
-                  "group relative -mb-px inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-t-xl border px-3.5 py-2.5 text-sm font-semibold transition-all duration-150 sm:px-4",
-                  active
-                    ? "border-border border-b-card bg-card text-foreground shadow-[0_-1px_0_0_rgba(0,0,0,0.02)]"
-                    : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground",
-                )}
-              >
-                <span
-                  className={cn(
-                    "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors",
-                    active
-                      ? "bg-panel text-accent"
-                      : "bg-muted text-muted-foreground group-hover:text-foreground",
-                  )}
-                >
-                  <TabIcon className="h-3.5 w-3.5" strokeWidth={2.2} />
-                </span>
-                <span>{m.label}</span>
-                {badgeCount > 0 && (
-                  <span
-                    className={cn(
-                      "rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular",
-                      active ? "bg-accent text-accent-foreground" : "bg-muted text-foreground",
-                    )}
-                  >
-                    {badgeCount}
-                  </span>
-                )}
-              </button>
-            );
+            return {
+              value: k,
+              label: m.label,
+              icon: m.icon,
+              count: counts[k],
+            };
           })}
-        </div>
+        />
 
         {/* Search, Seller & Status Filter Bar */}
         <div className="space-y-3 border-b bg-card px-4 py-3.5 sm:px-5">
@@ -341,7 +394,11 @@ function Ventas() {
               <Input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Buscar por número, cliente o vendedor…"
+                placeholder={
+                  tab === "por-cobrar"
+                    ? "Buscar cliente o número de factura pendiente…"
+                    : "Buscar por número, cliente o vendedor…"
+                }
                 className="h-10 rounded-xl pl-9 pr-9"
               />
               {q && (
@@ -356,7 +413,7 @@ function Ventas() {
               )}
             </div>
 
-            {profiles.length > 0 && (
+            {tab !== "por-cobrar" && profiles.length > 0 && (
               <Select value={sellerFilter} onValueChange={setSellerFilter}>
                 <SelectTrigger className="h-10 w-full rounded-xl sm:w-56">
                   <div className="flex min-w-0 items-center gap-2">
@@ -376,56 +433,112 @@ function Ventas() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border bg-muted/60 p-1">
-              {FILTERS[tab].map((f) => {
-                const active = status[tab] === f.value;
-                const count = statusCounts.get(f.value) ?? 0;
-                return (
-                  <button
-                    key={f.value}
-                    type="button"
-                    onClick={() => setStatus((s) => ({ ...s, [tab]: f.value }))}
-                    className={cn(
-                      "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150",
-                      active
-                        ? "bg-panel text-panel-foreground shadow-sm"
-                        : "text-muted-foreground hover:bg-card/70 hover:text-foreground",
-                    )}
-                  >
-                    <span>{f.label}</span>
-                    <span
-                      className={cn("tabular text-[11px]", active ? "text-accent" : "opacity-70")}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+          {tab !== "por-cobrar" && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border bg-muted/60 p-1">
+                    {FILTERS[docTab].map((f) => {
+                      const active = status[docTab] === f.value;
+                      const count = statusCounts.get(f.value) ?? 0;
+                      return (
+                        <button
+                          key={f.value}
+                          type="button"
+                          onClick={() => {
+                            setVisibleLimit(30);
+                            setStatus((s) => ({ ...s, [docTab]: f.value }));
+                          }}
+                          className={cn(
+                            "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150",
+                            active
+                              ? "bg-panel text-panel-foreground shadow-sm"
+                              : "text-muted-foreground hover:bg-card/70 hover:text-foreground",
+                          )}
+                        >
+                          <span>{f.label}</span>
+                          <span
+                            className={cn(
+                              "tabular text-[11px]",
+                              active ? "text-accent" : "opacity-70",
+                            )}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-            <div className="flex items-center gap-2 text-xs text-muted-foreground sm:text-sm">
-              <span className="tabular">
-                {list.length} {list.length === 1 ? "documento" : "documentos"}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-bold text-foreground tabular">{fmtUsd(sum)}</span>
-              {rate > 0 && sum > 0 && (
-                <>
-                  <span aria-hidden="true" className="hidden sm:inline">
-                    ·
+                  <Select
+                    value={datePreset}
+                    onValueChange={(v) => {
+                      setVisibleLimit(30);
+                      setDatePreset(v as typeof datePreset);
+                    }}
+                  >
+                    <SelectTrigger className="h-9 w-auto min-w-[130px] rounded-xl text-xs font-semibold">
+                      <SelectValue placeholder="Fecha" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las fechas</SelectItem>
+                      <SelectItem value="hoy">Hoy</SelectItem>
+                      <SelectItem value="ayer">Ayer</SelectItem>
+                      <SelectItem value="semana">Últimos 7 días</SelectItem>
+                      <SelectItem value="rango">Rango personalizado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="flex items-center gap-2 text-xs text-muted-foreground sm:text-sm">
+                  <span className="tabular">
+                    {list.length} {list.length === 1 ? "documento" : "documentos"}
                   </span>
-                  <span className="hidden text-xs tabular sm:inline">
-                    {fmtBs(usdToBs(sum, rate))}
-                  </span>
-                </>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-bold text-foreground tabular">{fmtUsd(sum)}</span>
+                  {sumBs > 0 && sum > 0 && (
+                    <>
+                      <span aria-hidden="true" className="hidden sm:inline">
+                        ·
+                      </span>
+                      <span className="hidden text-xs tabular sm:inline">{fmtBs(sumBs)}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {datePreset === "rango" && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted/35 px-3 py-2 text-xs">
+                  <span className="font-medium text-muted-foreground">Desde</span>
+                  <Input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => {
+                      setVisibleLimit(30);
+                      setDateFrom(e.target.value);
+                    }}
+                    className="h-8 w-36 rounded-lg text-xs"
+                  />
+                  <span className="font-medium text-muted-foreground">Hasta</span>
+                  <Input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => {
+                      setVisibleLimit(30);
+                      setDateTo(e.target.value);
+                    }}
+                    className="h-8 w-36 rounded-lg text-xs"
+                  />
+                </div>
               )}
             </div>
-          </div>
+          )}
         </div>
 
-        {/* Document Grid or Integrated Empty State */}
-        {list.length === 0 ? (
+        {/* Por cobrar view vs Document table */}
+        {tab === "por-cobrar" ? (
+          <PorCobrarPanel query={q} />
+        ) : list.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
             <IconBadge icon={EmptyIcon} tone={meta.tone} size="lg" className="mb-3" />
             <p className="text-base font-semibold text-foreground">
@@ -443,12 +556,12 @@ function Ventas() {
                 </Button>
               )}
               <Button variant="accent" size="sm" asChild>
-                {tab === "factura" ? (
+                {docTab === "factura" ? (
                   <Link to="/mostrador">
                     <Plus className="h-4 w-4" /> Ir al Mostrador
                   </Link>
                 ) : (
-                  <Link to="/ventas/nuevo" search={{ tipo: tab }}>
+                  <Link to="/ventas/nuevo" search={{ tipo: docTab }}>
                     <Plus className="h-4 w-4" /> {meta.newLabel}
                   </Link>
                 )}
@@ -456,34 +569,120 @@ function Ventas() {
             </div>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-2.5 sm:px-5">Documento</th>
-                  <th className="px-4 py-2.5">Fecha</th>
-                  <th className="px-4 py-2.5">Cliente</th>
-                  <th className="px-4 py-2.5">Vendedor</th>
-                  <th className="px-4 py-2.5">Estado</th>
-                  <th className="px-4 py-2.5 text-right">Total</th>
-                  {tab === "factura" && <th className="px-4 py-2.5 text-right">Debe</th>}
-                  <th className="w-10 px-3 py-2.5" aria-label="Abrir" />
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((d) => (
-                  <DocRow
+          <>
+            {/* Mobile stacked cards */}
+            <div className="divide-y md:hidden">
+              {list.slice(0, visibleLimit).map((d) => {
+                const owed = balance(d);
+                const overdue = d.status === "pendiente" && d.due_date && d.due_date < localDay();
+                const docRate = resolveDocRate(d.rate, rate);
+                return (
+                  <div
                     key={d.id}
-                    d={d}
-                    rate={rate}
-                    sellerName={d.created_by ? (sellerNames.get(d.created_by) ?? "—") : "—"}
-                    showDebt={tab === "factura"}
-                    onOpen={() => setOpenId(d.id)}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    onClick={() => setOpenId(d.id)}
+                    className="cursor-pointer space-y-2 p-4 transition-colors hover:bg-muted/35"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-foreground">{d.number}</span>
+                          <StatusBadge status={d.status} />
+                          {overdue && (
+                            <span className="text-[11px] font-semibold text-destructive">
+                              Vencida
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 truncate text-sm font-medium text-foreground">
+                          {d.client_name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {fmtDate(d.created_at)} ·{" "}
+                          {d.created_by ? (sellerNames.get(d.created_by) ?? "—") : "—"}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right tabular">
+                        <p className="font-bold text-foreground">{fmtUsd(d.total_usd)}</p>
+                        {docRate > 0 && (
+                          <p className="text-[11px] text-muted-foreground">
+                            {fmtBs(usdToBs(Number(d.total_usd), docRate))}
+                          </p>
+                        )}
+                        {docTab === "factura" && d.status === "pendiente" && owed > 0 && (
+                          <p className="text-[11px] font-bold text-destructive">
+                            Debe {fmtUsd(owed)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-0.5">
+                      <span className="text-[11px] capitalize text-muted-foreground">
+                        {d.payment_type}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            quickReprint(d);
+                          }}
+                        >
+                          <Printer className="h-3.5 w-3.5" /> Reimprimir
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2.5 sm:px-5">Documento</th>
+                    <th className="px-4 py-2.5">Fecha</th>
+                    <th className="px-4 py-2.5">Cliente</th>
+                    <th className="px-4 py-2.5">Vendedor</th>
+                    <th className="px-4 py-2.5">Estado</th>
+                    <th className="px-4 py-2.5 text-right">Total</th>
+                    {docTab === "factura" && <th className="px-4 py-2.5 text-right">Debe</th>}
+                    <th className="w-20 px-3 py-2.5 text-right" aria-label="Acciones" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.slice(0, visibleLimit).map((d) => (
+                    <DocRow
+                      key={d.id}
+                      d={d}
+                      rate={rate}
+                      sellerName={d.created_by ? (sellerNames.get(d.created_by) ?? "—") : "—"}
+                      showDebt={docTab === "factura"}
+                      onOpen={() => setOpenId(d.id)}
+                      onReprint={() => quickReprint(d)}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {list.length > visibleLimit && (
+              <div className="flex justify-center border-t bg-muted/15 px-4 py-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setVisibleLimit((n) => n + 30)}
+                >
+                  Ver más ({list.length - visibleLimit} restantes)
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </section>
 
@@ -506,12 +705,14 @@ function DocRow({
   sellerName,
   showDebt,
   onOpen,
+  onReprint,
 }: {
   d: SalesDoc;
   rate: number;
   sellerName: string;
   showDebt: boolean;
   onOpen: () => void;
+  onReprint: () => void;
 }) {
   const owed = balance(d);
   const overdue = d.status === "pendiente" && d.due_date && d.due_date < localDay();
@@ -542,9 +743,10 @@ function DocRow({
       </td>
       <td className="px-4 py-3 text-right tabular">
         <p className="font-semibold text-foreground">{fmtUsd(d.total_usd)}</p>
-        {rate > 0 && (
+        {resolveDocRate(d.rate, rate) > 0 && (
           <p className="text-[11px] text-muted-foreground">
-            {fmtBs(usdToBs(Number(d.total_usd), rate))}
+            {fmtBs(usdToBs(Number(d.total_usd), resolveDocRate(d.rate, rate)))}
+            {Number(d.rate) > 0 ? ` · Tasa ${Number(d.rate).toFixed(2)}` : ""}
           </p>
         )}
       </td>
@@ -561,7 +763,21 @@ function DocRow({
         </td>
       )}
       <td className="px-3 py-3 text-right">
-        <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+        <div className="inline-flex items-center justify-end gap-1">
+          <button
+            type="button"
+            title="Reimprimir ticket"
+            aria-label={`Reimprimir ${d.number}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onReprint();
+            }}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Printer className="h-4 w-4" />
+          </button>
+          <ChevronRight className="h-4 w-4 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+        </div>
       </td>
     </tr>
   );

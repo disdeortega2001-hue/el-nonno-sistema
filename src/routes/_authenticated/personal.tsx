@@ -270,7 +270,7 @@ function PersonalPage() {
 
       {/* Unified Ventas-style Team Directory Portal */}
       <section className="overflow-hidden rounded-2xl border bg-card shadow-card">
-        <div className="flex items-end gap-1.5 overflow-x-auto border-b bg-muted/35 px-3 pt-2.5 sm:px-5">
+        <div className="no-scrollbar flex items-end gap-1.5 overflow-x-auto overflow-y-hidden border-b bg-muted/35 px-3 pt-2.5 sm:px-5">
           {(
             [
               { id: "active", label: "Activos", icon: UserCheck, count: statusCounts.active },

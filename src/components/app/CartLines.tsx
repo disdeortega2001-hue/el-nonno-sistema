@@ -70,7 +70,7 @@ export function CartLines({
     return (
       <div
         className={cn(
-          "flex flex-col items-center justify-center py-10 text-center",
+          "flex flex-col items-center justify-center py-5 text-center",
           dark ? "text-panel-muted" : "text-muted-foreground",
         )}
       >

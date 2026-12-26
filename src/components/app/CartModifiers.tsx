@@ -192,8 +192,8 @@ export function CartModifiers({
               dark ? "text-panel-muted" : "text-muted-foreground",
             )}
           >
-            Solo aplica uno a la vez (no se combinan). Al cobrar, Bs aplica IVA 16% y Divisas aplica
-            IGTF 3% automáticamente salvo descuento activo.
+            Opcional: solo aplica uno a la vez (no se combinan). No se coloca IVA ni IGTF
+            automáticamente si no lo eliges.
           </p>
         </div>
       )}

@@ -32,6 +32,7 @@ describe("Firestore Security Rules & Dirty Dozen Invariants", () => {
       "/counters/{counterId}",
       "/categories/{categoryId}",
       "/products/{productId}",
+      "/product_costs/{productId}",
       "/clients/{clientId}",
       "/suppliers/{supplierId}",
       "/sales_docs/{docId}",
@@ -55,6 +56,7 @@ describe("Firestore Security Rules & Dirty Dozen Invariants", () => {
       "match /counters/{counterId}",
       "match /categories/{categoryId}",
       "match /products/{productId}",
+      "match /product_costs/{productId}",
       "match /clients/{clientId}",
       "match /suppliers/{supplierId}",
       "match /sales_docs/{docId}",
@@ -126,5 +128,15 @@ describe("Firestore Security Rules & Dirty Dozen Invariants", () => {
     );
     expect(rules).toContain("match /private/{docId}");
     expect(rules).toContain("allow list: if false;");
+  });
+
+  it("isolates product_costs, purchases, and cash_closings reads to admin and empleado only", () => {
+    for (const blockName of ["product_costs", "purchases", "cash_closings"]) {
+      const start = rules.indexOf(`match /${blockName}/`);
+      expect(start).toBeGreaterThan(-1);
+      const snippet = rules.slice(start, start + 260);
+      expect(snippet).toMatch(/allow\s+get:\s*if\s*isAdminOrEmpleado\(\)/);
+      expect(snippet).toMatch(/allow\s+list:\s*if\s*isAdminOrEmpleado\(\)/);
+    }
   });
 });

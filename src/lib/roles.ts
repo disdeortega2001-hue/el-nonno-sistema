@@ -6,14 +6,10 @@ export type AssignedNonAdminProfile = Exclude<UserProfileKind, "admin">;
 export const MODULE_OPTIONS = [
   { prefix: "/inicio", label: "Inicio (resumen del día)" },
   { prefix: "/mostrador", label: "Mostrador (caja rápida)" },
-  { prefix: "/ventas", label: "Ventas (cotizaciones, pedidos, facturas)" },
-  { prefix: "/por-cobrar", label: "Por cobrar" },
+  { prefix: "/ventas", label: "Ventas y por cobrar" },
   { prefix: "/caja", label: "Caja del día" },
-  { prefix: "/productos", label: "Productos" },
-  { prefix: "/lista-precios", label: "Lista de precios" },
-  { prefix: "/inventario", label: "Inventario" },
-  { prefix: "/compras", label: "Compras" },
-  { prefix: "/por-pagar", label: "Por pagar" },
+  { prefix: "/productos", label: "Productos, lista de precios e inventario" },
+  { prefix: "/compras", label: "Compras, por pagar y proveedores" },
   { prefix: "/clientes", label: "Clientes" },
   { prefix: "/personal", label: "Personal y nómina" },
   { prefix: "/reportes", label: "Reportes" },
@@ -49,7 +45,12 @@ export const PROFILE_INFO: Record<
   },
 };
 
-const ALL_OPERATOR_ROUTES = MODULE_OPTIONS.map((m) => m.prefix);
+const ALL_OPERATOR_ROUTES = [
+  ...MODULE_OPTIONS.map((m) => m.prefix),
+  "/por-cobrar",
+  "/lista-precios",
+  "/por-pagar",
+];
 const VENDEDOR_ALLOWED_PREFIXES = [
   "/mostrador",
   "/ventas",
@@ -206,6 +207,27 @@ export function canAccessRouteWithProfile(def: ProfileDefinition, pathname: stri
     return def.id === "admin";
   }
   if (def.id === "admin") return true;
+  if (pathname === "/inventario" || pathname.startsWith("/inventario/")) {
+    const canManageInv = def.canModifyCatalog || def.canViewCosts;
+    return def.routes.some(
+      (prefix) =>
+        prefix === "/inventario" ||
+        (canManageInv && prefix === "/productos") ||
+        pathname === prefix ||
+        pathname.startsWith(prefix + "/"),
+    );
+  }
+  if (pathname === "/por-cobrar" || pathname.startsWith("/por-cobrar/")) {
+    return def.routes.some(
+      (prefix) => prefix === "/por-cobrar" || (def.canCollectDebt && prefix === "/ventas"),
+    );
+  }
+  if (pathname === "/por-pagar" || pathname.startsWith("/por-pagar/")) {
+    return def.routes.some((prefix) => prefix === "/por-pagar" || prefix === "/compras");
+  }
+  if (pathname === "/lista-precios" || pathname.startsWith("/lista-precios/")) {
+    return def.routes.some((prefix) => prefix === "/lista-precios" || prefix === "/productos");
+  }
   return def.routes.some((prefix) => pathname === prefix || pathname.startsWith(prefix + "/"));
 }
 

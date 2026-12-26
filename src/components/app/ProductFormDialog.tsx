@@ -36,7 +36,7 @@ import { fmtNum, fmtQty, fmtUsd, parseAmount, round2 } from "@/lib/format";
 import { compressImageFile } from "@/lib/image";
 import { packProductPresentations, type ComboComponent } from "@/lib/meta";
 import type { Presentation } from "@/lib/pricing";
-import { round3 } from "@/lib/pricing";
+import { nextSequentialProductCode, round3 } from "@/lib/pricing";
 
 interface PresDraft {
   name: string;
@@ -46,17 +46,6 @@ interface PresDraft {
 }
 
 const UNITS = ["und", "kg", "lt", "pq", "cja", "bot", "doc"] as const;
-
-function autoCodeFromName(name: string) {
-  const clean = name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9]/g, "")
-    .toUpperCase()
-    .slice(0, 4);
-  const rand = Math.floor(100 + Math.random() * 900);
-  return `${clean || "PROD"}-${rand}`;
-}
 
 export function ProductFormDialog({
   editing,
@@ -266,7 +255,9 @@ export function ProductFormDialog({
       return;
     }
 
-    const finalCode = (code.trim() || autoCodeFromName(name)).toUpperCase();
+    const finalCode = (
+      code.trim() || nextSequentialProductCode(allProducts.map((p) => p.code))
+    ).toUpperCase();
 
     const cleanCombo: ComboComponent[] = isCombo
       ? comboItems
@@ -374,7 +365,7 @@ export function ProductFormDialog({
 
   return (
     <Dialog open={!!editing} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="page-title text-3xl">
             {editing === "new" ? "Registrar producto" : "Editar producto"}
@@ -449,21 +440,24 @@ export function ProductFormDialog({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="pfCode">Código (opcional)</Label>
+          <div className="grid gap-3 sm:grid-cols-[13rem_minmax(0,1fr)]">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="pfCode" className="truncate">
+                  Código (opcional)
+                </Label>
                 <button
                   type="button"
-                  onClick={() => setCode(autoCodeFromName(name))}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-info hover:underline"
+                  onClick={() => setCode(nextSequentialProductCode(allProducts.map((p) => p.code)))}
+                  className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-info hover:underline"
                 >
-                  <Sparkles className="h-3 w-3" /> Auto
+                  <Sparkles className="h-3 w-3" /> Siguiente
                 </button>
               </div>
               <Input
                 id="pfCode"
-                placeholder="Se genera automático si se deja vacío"
+                className="tabular"
+                placeholder="Ej. PROD-0001"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
               />
@@ -514,8 +508,8 @@ export function ProductFormDialog({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="pfCost">Costo ($)</Label>
               <Input
                 id="pfCost"
@@ -529,21 +523,23 @@ export function ProductFormDialog({
                 <Input
                   inputMode="decimal"
                   className="h-8 text-xs tabular"
-                  placeholder={`Ó costo en Bs (tasa ${fmtNum(rate, 2)})`}
+                  placeholder={`En Bs (tasa ${fmtNum(rate, 2)})`}
                   value={costBs}
                   onChange={(e) => applyCostBs(e.target.value)}
                 />
               )}
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="pfDetal">
-                Precio detal ($){" "}
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="pfDetal" className="truncate">
+                  Precio detal ($)
+                </Label>
                 {marginDetal !== null && (
-                  <span className="text-xs text-muted-foreground">
-                    ({marginDetal > 0 ? `+${marginDetal}%` : `${marginDetal}%`})
+                  <span className="shrink-0 text-xs font-semibold tabular text-muted-foreground">
+                    {marginDetal > 0 ? `+${marginDetal}%` : `${marginDetal}%`}
                   </span>
                 )}
-              </Label>
+              </div>
               <Input
                 id="pfDetal"
                 inputMode="decimal"
@@ -553,13 +549,15 @@ export function ProductFormDialog({
                 onChange={(e) => setPriceDetal(e.target.value)}
               />
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="pfMayor">Precio mayor ($)</Label>
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="pfMayor" className="truncate">
+                Precio mayor ($)
+              </Label>
               <Input
                 id="pfMayor"
                 inputMode="decimal"
                 className="tabular"
-                placeholder="Igual al detal si vacío"
+                placeholder="Igual al detal"
                 value={priceMayor}
                 onChange={(e) => setPriceMayor(e.target.value)}
               />
@@ -756,8 +754,8 @@ export function ProductFormDialog({
           )}
 
           {!isCombo && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="pfStock">
                   {editing === "new" ? "Existencia inicial" : "Existencia física"}
                 </Label>
@@ -769,7 +767,7 @@ export function ProductFormDialog({
                   onChange={(e) => setStock(e.target.value)}
                 />
               </div>
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="pfMin">Stock mínimo</Label>
                 <Input
                   id="pfMin"
@@ -779,14 +777,16 @@ export function ProductFormDialog({
                   onChange={(e) => setMinStock(e.target.value)}
                 />
               </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-1">
-                  <Label htmlFor="pfExpiry">Fecha vencimiento</Label>
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="pfExpiry" className="truncate">
+                    Fecha vencimiento
+                  </Label>
                   {expiryDate && (
                     <button
                       type="button"
                       onClick={() => setExpiryDate("")}
-                      className="text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                      className="shrink-0 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
                     >
                       Limpiar
                     </button>
@@ -799,25 +799,32 @@ export function ProductFormDialog({
                   onChange={(e) => setExpiryDate(e.target.value)}
                 />
               </div>
-              <div className="flex items-center justify-between rounded-lg border px-3 py-2 lg:mt-5">
-                <Label htmlFor="pfActive" className="font-semibold">
-                  Activo
-                </Label>
-                <Switch id="pfActive" checked={active} onCheckedChange={setActive} />
+              <div className="min-w-0 space-y-1.5">
+                <span className="block text-sm font-medium leading-none text-foreground">
+                  Estado en catálogo
+                </span>
+                <div className="flex h-10 items-center justify-between rounded-md border bg-background px-3">
+                  <Label htmlFor="pfActive" className="cursor-pointer font-semibold">
+                    {active ? "Activo para la venta" : "Oculto / inactivo"}
+                  </Label>
+                  <Switch id="pfActive" checked={active} onCheckedChange={setActive} />
+                </div>
               </div>
             </div>
           )}
 
           {isCombo && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-1">
-                  <Label htmlFor="pfExpiryCombo">Fecha vencimiento (opcional)</Label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="pfExpiryCombo" className="truncate">
+                    Fecha vencimiento (opcional)
+                  </Label>
                   {expiryDate && (
                     <button
                       type="button"
                       onClick={() => setExpiryDate("")}
-                      className="text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                      className="shrink-0 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
                     >
                       Limpiar
                     </button>
@@ -830,11 +837,16 @@ export function ProductFormDialog({
                   onChange={(e) => setExpiryDate(e.target.value)}
                 />
               </div>
-              <div className="flex items-center justify-between rounded-lg border px-3 py-2 sm:mt-5">
-                <Label htmlFor="pfActiveCombo" className="font-semibold">
-                  Combo activo en mostrador
-                </Label>
-                <Switch id="pfActiveCombo" checked={active} onCheckedChange={setActive} />
+              <div className="min-w-0 space-y-1.5">
+                <span className="block text-sm font-medium leading-none text-foreground">
+                  Estado en mostrador
+                </span>
+                <div className="flex h-10 items-center justify-between rounded-md border bg-background px-3">
+                  <Label htmlFor="pfActiveCombo" className="cursor-pointer font-semibold">
+                    {active ? "Combo activo" : "Combo oculto"}
+                  </Label>
+                  <Switch id="pfActiveCombo" checked={active} onCheckedChange={setActive} />
+                </div>
               </div>
             </div>
           )}

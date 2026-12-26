@@ -125,6 +125,19 @@
       },
       "required": ["id", "bizId", "code", "name", "unit", "cost", "price_detal", "price_mayor", "stock", "min_stock", "active", "presentations", "createdAt", "updatedAt"]
     },
+    "ProductCost": {
+      "title": "ProductCost",
+      "description": "Restricted cost record isolated from sellers (admin and empleado only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bizId": { "type": "string", "enum": ["el-nonno"] },
+        "cost": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bizId", "cost", "createdAt", "updatedAt"]
+    },
     "Client": {
       "title": "Client",
       "description": "Customer directory record.",
@@ -344,7 +357,11 @@
     },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
-      "description": "Inventory products and combo packages."
+      "description": "Inventory products and combo packages (cost field zeroed once migrated to /product_costs)."
+    },
+    "/product_costs/{productId}": {
+      "schema": { "$ref": "#/entities/ProductCost" },
+      "description": "Sensitive product cost records readable and writable only by admin and empleado roles."
     },
     "/clients/{clientId}": {
       "schema": { "$ref": "#/entities/Client" },

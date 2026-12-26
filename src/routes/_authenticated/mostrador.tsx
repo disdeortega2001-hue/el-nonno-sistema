@@ -1,6 +1,6 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   ChevronDown,
@@ -15,7 +15,6 @@ import {
   Trash2,
   Truck,
   UserPlus,
-  Wallet,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -53,7 +52,7 @@ import {
 import { fmtBs, fmtQty, fmtRate, fmtUsd, round2, usdToBs } from "@/lib/format";
 import { escapeHtml, printTicketHtml } from "@/lib/print";
 import type { PriceKind } from "@/lib/pricing";
-import { canAccessRouteWithProfile, getPermissions, getPermissionsForProfile } from "@/lib/roles";
+import { getPermissions, getPermissionsForProfile } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/mostrador")({
@@ -91,8 +90,26 @@ function Mostrador() {
   const [newClientOpen, setNewClientOpen] = useState(false);
   const [newProductOpen, setNewProductOpen] = useState(false);
   const [newSupplierOpen, setNewSupplierOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const create = useDbMutation(api.createSaleDoc);
   const doneDoc = docs.find((d) => d.id === doneId) ?? null;
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "F2") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      } else if (e.key === "F8") {
+        if (!paying && !doneId && cart.lines.length > 0 && !create.isPending) {
+          e.preventDefault();
+          setPaying(true);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [paying, doneId, cart.lines.length, create.isPending]);
   const count = cart.lines.reduce(
     (s, l) => s + (l.presentation || l.unit !== "kg" ? l.count : 1),
     0,
@@ -163,16 +180,16 @@ function Mostrador() {
   }
 
   const ticket = (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-sidebar-border/60 bg-gradient-panel text-panel-foreground shadow-pop">
-      <div className="flex items-center justify-between gap-2 border-b border-panel-foreground/10 px-4 py-3.5">
-        <div className="flex items-center gap-2.5">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-sidebar-border/60 bg-gradient-panel text-panel-foreground shadow-pop">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-panel-foreground/10 px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent/20 text-accent ring-1 ring-inset ring-accent/30">
             <ReceiptText className="h-4 w-4" strokeWidth={2.2} />
           </span>
-          <div className="flex items-baseline gap-2">
+          <div className="flex min-w-0 items-baseline gap-1.5">
             <h2 className="font-display text-2xl font-extrabold uppercase tracking-wide">Ticket</h2>
             {count > 0 && (
-              <span className="text-xs font-semibold text-panel-muted tabular">
+              <span className="truncate text-xs font-semibold text-panel-muted tabular">
                 · {count} {count === 1 ? "ítem" : "ítems"}
               </span>
             )}
@@ -220,14 +237,16 @@ function Mostrador() {
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-panel-muted transition-colors hover:bg-panel-foreground/10 hover:text-panel-foreground"
               >
                 <Printer className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Imprimir</span>
+                <span className="hidden xl:inline">Imprimir</span>
               </button>
               <button
                 type="button"
                 onClick={cart.clear}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-panel-muted transition-colors hover:bg-panel-foreground/10 hover:text-panel-foreground"
+                title="Vaciar ticket"
+                className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-panel-muted transition-colors hover:bg-panel-foreground/10 hover:text-panel-foreground"
               >
-                <Trash2 className="h-3.5 w-3.5" /> Vaciar
+                <Trash2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Vaciar</span>
               </button>
             </>
           )}
@@ -244,7 +263,7 @@ function Mostrador() {
         </div>
       </div>
 
-      <div className="border-b border-panel-foreground/10 bg-panel-foreground/[0.03] px-4 py-3">
+      <div className="shrink-0 border-b border-panel-foreground/10 bg-panel-foreground/[0.03] px-4 py-2.5">
         <div className="flex items-center gap-1.5">
           <ClientSelect
             clients={clients}
@@ -286,11 +305,11 @@ function Mostrador() {
         )}
       </div>
 
-      <div className="min-h-24 flex-1 overflow-y-auto px-4 py-1 md:min-h-40">
+      <div className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-4 py-1">
         <CartLines lines={cart.lines} onCount={cart.setCount} onRemove={cart.remove} dark />
       </div>
 
-      <div className="mt-auto space-y-3 border-t border-panel-foreground/15 bg-black/15 px-4 py-3.5">
+      <div className="shrink-0 space-y-2 border-t border-panel-foreground/15 bg-black/15 px-4 py-2.5">
         {showNote || cart.note ? (
           <Textarea
             value={cart.note}
@@ -326,7 +345,7 @@ function Mostrador() {
           />
         )}
 
-        <div className="flex items-end justify-between gap-3 pt-1">
+        <div className="flex items-end justify-between gap-3 pt-0.5">
           <div className="min-w-0">
             <p className="eyebrow text-panel-muted">Total a cobrar</p>
             {(cart.totals.discountUsd > 0 || cart.totals.ivaUsd > 0 || cart.totals.igtfUsd > 0) && (
@@ -334,10 +353,10 @@ function Mostrador() {
             )}
           </div>
           <div className="shrink-0 text-right">
-            <p className="font-display text-3xl font-extrabold leading-none text-accent tabular sm:text-4xl">
+            <p className="font-display text-3xl font-extrabold leading-none text-accent tabular">
               {fmtUsd(cart.total)}
             </p>
-            <p className="mt-1 text-xs text-panel-muted tabular">
+            <p className="mt-0.5 text-xs text-panel-muted tabular">
               {fmtBs(usdToBs(cart.total, rate))}
             </p>
           </div>
@@ -346,9 +365,10 @@ function Mostrador() {
         <Button
           variant="accent"
           size="lg"
-          className="h-12 w-full rounded-xl font-display text-lg font-extrabold uppercase tracking-wide shadow-sm"
+          className="h-11 w-full rounded-xl font-display text-lg font-extrabold uppercase tracking-wide shadow-sm"
           disabled={cart.lines.length === 0 || create.isPending}
           onClick={() => setPaying(true)}
+          title="Atajo: F8"
         >
           <span>Cobrar {cart.lines.length > 0 && fmtUsd(cart.total)}</span>
           <ArrowRight className="h-4 w-4" strokeWidth={2.4} />
@@ -382,7 +402,7 @@ function Mostrador() {
 
   return (
     <div className="pb-20 md:pb-0">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <IconBadge icon={Store} tone="amber" size="lg" className="hidden sm:inline-flex" />
           <div className="min-w-0">
@@ -402,15 +422,6 @@ function Mostrador() {
               { value: "mayor", label: "Mayor" },
             ]}
           />
-          {(me?.profileDef
-            ? canAccessRouteWithProfile(me.profileDef, "/caja")
-            : !perms.isVendedor) && (
-            <Button variant="outline" size="sm" className="h-9 rounded-xl" asChild>
-              <Link to="/caja">
-                <Wallet className="h-4 w-4" /> Caja del día
-              </Link>
-            </Button>
-          )}
           {perms.canModifyCatalog && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -442,19 +453,23 @@ function Mostrador() {
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_350px] xl:grid-cols-[minmax(0,1fr)_395px]">
+      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_325px] xl:grid-cols-[minmax(0,1fr)_365px]">
         <div className="min-w-0">
           <ProductPicker
             products={products}
             categories={categories}
             kind={cart.kind}
             available={cart.available}
+            inCartQty={cart.inCartQty}
             onPick={cart.add}
+            searchInputRef={searchInputRef}
             rate={rate}
           />
         </div>
         <aside className="hidden md:block">
-          <div className="sticky top-[4.5rem] h-[calc(100dvh-5.75rem)] max-h-[820px]">{ticket}</div>
+          <div className="sticky top-[4.25rem] h-[calc(100dvh-9.5rem)] min-h-[430px] max-h-[780px]">
+            {ticket}
+          </div>
         </aside>
       </div>
 
@@ -501,7 +516,7 @@ function Mostrador() {
           applyIva: cart.applyIva,
           applyIgtf: cart.applyIgtf,
         }}
-        autoTaxByMethod
+        showModifiers
         rate={rate}
         title="Cobrar"
         description={cart.client ? cart.client.name : "Cliente de contado"}

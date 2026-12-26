@@ -30,7 +30,7 @@ import {
   round2,
   usdToBs,
 } from "@/lib/format";
-import { isComboProduct, methodLabel, PAYMENT_METHODS } from "@/lib/pricing";
+import { isComboProduct, methodLabel, PAYMENT_METHODS, resolveDocRate } from "@/lib/pricing";
 import { downloadCsv, escapeHtml, printHtml } from "@/lib/print";
 import { resolveProfileDefinition } from "@/lib/roles";
 import logo from "@/assets/nonno-logo.webp";
@@ -334,17 +334,33 @@ function Reportes() {
       ]);
     } else {
       downloadCsv(`ventas-${from}-a-${to}.csv`, [
-        ["Número", "Fecha", "Cliente", "Vendedor", "Pago", "Estado", "Total $", "Pagado $"],
-        ...invoices.map((d) => [
-          d.number,
-          fmtDate(d.created_at),
-          d.client_name,
-          d.created_by ? (profileById.get(d.created_by)?.display_name ?? "") : "",
-          d.payment_type,
-          d.status,
-          Number(d.total_usd),
-          Number(d.paid_usd),
-        ]),
+        [
+          "Número",
+          "Fecha",
+          "Cliente",
+          "Vendedor",
+          "Pago",
+          "Estado",
+          "Total $",
+          "Tasa Bs/$",
+          "Total Bs",
+          "Pagado $",
+        ],
+        ...invoices.map((d) => {
+          const docRate = resolveDocRate(d.rate, Number(settings.rate));
+          return [
+            d.number,
+            fmtDate(d.created_at),
+            d.client_name,
+            d.created_by ? (profileById.get(d.created_by)?.display_name ?? "") : "",
+            d.payment_type,
+            d.status,
+            Number(d.total_usd),
+            docRate,
+            usdToBs(Number(d.total_usd), docRate),
+            Number(d.paid_usd),
+          ];
+        }),
       ]);
     }
   }
@@ -394,7 +410,7 @@ function Reportes() {
         actions={
           <>
             <Button variant="outline" onClick={exportCsv}>
-              <Download className="h-4 w-4" /> Exportar CSV
+              <Download className="h-4 w-4" /> Exportar Excel
             </Button>
             <Button variant="accent" onClick={printSummary}>
               <Printer className="h-4 w-4" /> Imprimir

@@ -13,11 +13,8 @@ import {
   Home,
   Store,
   ReceiptText,
-  HandCoins,
   Wallet,
   Package,
-  Tags,
-  Boxes,
   Truck,
   Users,
   BarChart3,
@@ -26,7 +23,6 @@ import {
   Menu,
   Clock,
   KeyRound,
-  Landmark,
   IdCard,
 } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
@@ -74,7 +70,6 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     items: [
       { to: "/mostrador", label: "Mostrador", icon: Store },
       { to: "/ventas", label: "Ventas", icon: ReceiptText },
-      { to: "/por-cobrar", label: "Por cobrar", icon: HandCoins },
       { to: "/caja", label: "Caja del día", icon: Wallet },
     ],
   },
@@ -82,10 +77,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     section: "Mercancía",
     items: [
       { to: "/productos", label: "Productos", icon: Package },
-      { to: "/lista-precios", label: "Lista de precios", icon: Tags },
-      { to: "/inventario", label: "Inventario", icon: Boxes },
       { to: "/compras", label: "Compras", icon: Truck },
-      { to: "/por-pagar", label: "Por pagar", icon: Landmark },
     ],
   },
   {
@@ -99,12 +91,16 @@ const NAV: { section?: string; items: NavItem[] }[] = [
   },
 ];
 
+type SidebarMode = "full" | "rail";
+
 function SidebarNav({
   profileDef,
   onNavigate,
+  rail = false,
 }: {
   profileDef: ProfileDefinition;
   onNavigate?: () => void;
+  rail?: boolean;
 }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const sections = NAV.map((group) => ({
@@ -113,13 +109,23 @@ function SidebarNav({
   })).filter((group) => group.items.length > 0);
 
   return (
-    <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-6">
+    <nav
+      className={cn(
+        "sidebar-scroll flex-1 overflow-y-auto py-3",
+        rail ? "space-y-2.5 px-2" : "space-y-3.5 px-3 xl:space-y-4",
+      )}
+    >
       {sections.map((group, gi) => (
         <div key={gi}>
-          {group.section && (
-            <p className="eyebrow mb-1.5 px-3 text-sidebar-muted">{group.section}</p>
+          {group.section && !rail && (
+            <p className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-sidebar-muted">
+              {group.section}
+            </p>
           )}
-          <ul className="space-y-0.5">
+          {group.section && rail && gi > 0 && (
+            <div className="mx-2 mb-2 border-t border-sidebar-border/60" aria-hidden="true" />
+          )}
+          <ul className="space-y-1">
             {group.items.map((item) => {
               const active = path === item.to || path.startsWith(item.to + "/");
               const Icon = item.icon;
@@ -128,15 +134,18 @@ function SidebarNav({
                   <Link
                     to={item.to}
                     onClick={onNavigate}
+                    title={rail ? item.label : undefined}
+                    aria-label={rail ? item.label : undefined}
                     className={cn(
-                      "group flex items-center gap-3 rounded-xl px-2.5 py-2 text-sm font-semibold transition-colors",
+                      "group flex items-center whitespace-nowrap rounded-xl text-sm font-medium transition-colors duration-150",
+                      rail ? "justify-center px-0 py-1.5" : "gap-2.5 px-2.5 py-1.5",
                       active
-                        ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
+                        ? "bg-sidebar-primary font-semibold text-sidebar-primary-foreground shadow-sm"
                         : "text-sidebar-foreground/85 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                     )}
                   >
                     <NavIcon icon={Icon} active={active} />
-                    <span>{item.label}</span>
+                    {!rail && <span>{item.label}</span>}
                   </Link>
                 </li>
               );
@@ -148,19 +157,73 @@ function SidebarNav({
   );
 }
 
-function Brand({ to }: { to: string }) {
+function Brand({
+  to,
+  rail = false,
+  onToggle,
+  onNavigate,
+}: {
+  to: string;
+  rail?: boolean;
+  onToggle?: () => void;
+  onNavigate?: () => void;
+}) {
+  if (onToggle) {
+    return (
+      <div
+        className={cn(
+          "flex items-center border-b border-sidebar-border/60 py-3",
+          rail ? "justify-center px-2" : "gap-3 px-4",
+        )}
+      >
+        <button
+          type="button"
+          onClick={onToggle}
+          title={rail ? "Abrir menú" : "Contraer menú"}
+          aria-label={rail ? "Abrir menú" : "Contraer menú"}
+          className="shrink-0 cursor-pointer rounded-full transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <img
+            src={logo}
+            alt="El Nonno"
+            className={cn(
+              "rounded-full ring-2 ring-sidebar-primary/65 transition-shadow hover:ring-sidebar-primary",
+              rail ? "h-9 w-9" : "h-10 w-10",
+            )}
+          />
+        </button>
+        {!rail && (
+          <Link to={to} className="min-w-0 transition-opacity hover:opacity-90">
+            <p className="font-display text-2xl font-extrabold uppercase leading-none tracking-wide text-sidebar-primary">
+              El Nonno
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-sidebar-muted">
+              Todo para surtir tu negocio
+            </p>
+          </Link>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <Link to={to} className="flex items-center gap-3 px-5 py-5">
+    <Link
+      to={to}
+      onClick={onNavigate}
+      className="flex items-center gap-3 border-b border-sidebar-border/60 px-5 py-3 transition-opacity hover:opacity-90"
+    >
       <img
         src={logo}
         alt="El Nonno"
-        className="h-11 w-11 rounded-full ring-2 ring-sidebar-primary/60"
+        className="h-10 w-10 shrink-0 rounded-full ring-2 ring-sidebar-primary/60"
       />
-      <div>
+      <div className="min-w-0">
         <p className="font-display text-2xl font-extrabold uppercase leading-none tracking-wide text-sidebar-primary">
           El Nonno
         </p>
-        <p className="text-[11px] text-sidebar-muted">Todo para surtir tu negocio</p>
+        <p className="mt-0.5 truncate text-[11px] text-sidebar-muted">
+          Todo para surtir tu negocio
+        </p>
       </div>
     </Link>
   );
@@ -361,9 +424,39 @@ function ActiveShell({
   }, [allowed, homePath, navigate]);
 
   useAutoBcv(profileDef.id === "admin");
-  useFirebaseRealtimeSync(true, canAccessRouteWithProfile(profileDef, "/personal"));
+  useFirebaseRealtimeSync(
+    true,
+    canAccessRouteWithProfile(profileDef, "/personal"),
+    roleKind !== "vendedor",
+  );
   const name = me.profile?.display_name || me.email;
   const canOpenConfig = canAccessRouteWithProfile(profileDef, "/configuracion");
+
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>(() => {
+    try {
+      const saved = window.localStorage.getItem("el_nonno_sidebar_mode_v1");
+      if (saved === "full" || saved === "rail") return saved;
+      if (
+        saved === "hidden" ||
+        window.localStorage.getItem("el_nonno_sidebar_collapsed_v1") === "1"
+      )
+        return "rail";
+      return "full";
+    } catch {
+      return "full";
+    }
+  });
+  const toggleSidebarMode = () => {
+    setSidebarMode((prev) => {
+      const next: SidebarMode = prev === "full" ? "rail" : "full";
+      try {
+        window.localStorage.setItem("el_nonno_sidebar_mode_v1", next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const [passOpen, setPassOpen] = useState(false);
   const [newPass, setNewPass] = useState("");
@@ -410,9 +503,14 @@ function ActiveShell({
 
   return (
     <div className="flex min-h-dvh w-full overflow-x-clip bg-background">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-sidebar text-sidebar-foreground lg:flex">
-        <Brand to={homePath} />
-        <SidebarNav profileDef={profileDef} />
+      <aside
+        className={cn(
+          "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-sidebar-border/40 bg-sidebar text-sidebar-foreground transition-[width] duration-150 lg:flex",
+          sidebarMode === "rail" ? "w-16" : "w-60",
+        )}
+      >
+        <Brand to={homePath} rail={sidebarMode === "rail"} onToggle={toggleSidebarMode} />
+        <SidebarNav profileDef={profileDef} rail={sidebarMode === "rail"} />
       </aside>
 
       <Sheet open={open} onOpenChange={setOpen}>
@@ -421,37 +519,38 @@ function ActiveShell({
           className="flex w-64 flex-col border-sidebar-border bg-sidebar p-0 text-sidebar-foreground"
         >
           <SheetTitle className="sr-only">Menú</SheetTitle>
-          <Brand to={homePath} />
+          <Brand to={homePath} onNavigate={() => setOpen(false)} />
           <SidebarNav profileDef={profileDef} onNavigate={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-12 items-center gap-1.5 border-b bg-background/90 px-2.5 backdrop-blur sm:h-14 sm:gap-3 sm:px-4 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-card/95 px-3 backdrop-blur sm:gap-3 sm:px-5 lg:px-8">
           <Button
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 shrink-0 lg:hidden"
+            variant="outline"
+            size="sm"
+            className="h-9 shrink-0 gap-1.5 px-2.5 lg:hidden"
             onClick={() => setOpen(true)}
             aria-label="Abrir menú"
           >
-            <Menu className="h-5 w-5" />
+            <Menu className="h-4 w-4" />
+            <span className="hidden text-xs font-semibold sm:inline">Menú</span>
           </Button>
           {canOpenConfig ? (
             <Link
               to="/configuracion"
-              className="inline-flex min-w-0 shrink items-center gap-1.5 whitespace-nowrap rounded-full bg-accent px-2.5 py-1 text-[11px] font-bold text-accent-foreground shadow-sm sm:gap-2 sm:px-3 sm:text-xs"
+              className="inline-flex h-9 min-w-0 shrink items-center gap-1.5 whitespace-nowrap rounded-lg border border-accent/40 bg-accent/15 px-2.5 text-[11px] font-bold text-foreground transition-colors hover:bg-accent/25 sm:gap-2 sm:px-3 sm:text-xs"
               title="Cambiar tasa en Configuración"
             >
               {ratePill}
             </Link>
           ) : (
-            <div className="inline-flex min-w-0 shrink items-center gap-1.5 whitespace-nowrap rounded-full bg-accent px-2.5 py-1 text-[11px] font-bold text-accent-foreground shadow-sm sm:gap-2 sm:px-3 sm:text-xs">
+            <div className="inline-flex h-9 min-w-0 shrink items-center gap-1.5 whitespace-nowrap rounded-lg border border-accent/40 bg-accent/15 px-2.5 text-[11px] font-bold text-foreground sm:gap-2 sm:px-3 sm:text-xs">
               {ratePill}
             </div>
           )}
-          <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1 sm:gap-2.5">
-            <span className="hidden max-w-[140px] truncate text-sm text-muted-foreground sm:inline lg:max-w-[200px]">
+          <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2.5">
+            <span className="hidden max-w-[160px] truncate text-sm font-medium text-muted-foreground sm:inline lg:max-w-[210px]">
               {name}
             </span>
             <Badge
@@ -489,7 +588,7 @@ function ActiveShell({
             </Button>
           </div>
         </header>
-        <main className="min-w-0 flex-1 px-3 py-4 sm:px-4 sm:py-6 lg:px-8 lg:py-8">
+        <main className="min-w-0 flex-1 px-3 py-4 sm:px-4 sm:py-5 lg:px-8 lg:py-4">
           <AppErrorBoundary>{allowed ? <Outlet /> : <PageLoading />}</AppErrorBoundary>
         </main>
       </div>

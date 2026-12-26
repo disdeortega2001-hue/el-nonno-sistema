@@ -1,7 +1,19 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState, type FormEvent } from "react";
-import { Building2, HandCoins, Pencil, Plus, Printer, Search, Trash2, Truck } from "lucide-react";
+import {
+  Building2,
+  HandCoins,
+  Landmark,
+  Pencil,
+  Plus,
+  Printer,
+  Search,
+  Trash2,
+  Truck,
+} from "lucide-react";
+import { fallback, zodValidator } from "@tanstack/zod-adapter";
+import { z } from "zod";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,9 +25,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { EmptyState, PageHeader, Segmented, StatCard, StatusBadge } from "@/components/app/ui-bits";
+import {
+  EmptyState,
+  PageHeader,
+  Segmented,
+  StatCard,
+  StatusBadge,
+  UnderlineTabs,
+} from "@/components/app/ui-bits";
 import { ensureAll, pageHead, RouteError, RouteNotFound } from "@/components/app/route-bits";
 import { ConfirmButton } from "@/components/app/ConfirmButton";
+import { PorPagarPanel } from "@/components/app/PorPagarPanel";
 import { SupplierFormDialog } from "@/components/app/SupplierFormDialog";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -44,8 +64,16 @@ import { unpackPurchaseNote, unpackSupplier } from "@/lib/meta";
 import { escapeHtml, printHtml } from "@/lib/print";
 import logo from "@/assets/nonno-logo.webp";
 
+const COMPRAS_TABS = ["compras", "por-pagar", "proveedores"] as const;
+type ComprasTab = (typeof COMPRAS_TABS)[number];
+
+const comprasSearchSchema = z.object({
+  tab: fallback(z.enum(COMPRAS_TABS), "compras").default("compras"),
+});
+
 export const Route = createFileRoute("/_authenticated/compras")({
-  head: () => pageHead("Compras", "Mercancía que llegó de los proveedores."),
+  validateSearch: zodValidator(comprasSearchSchema),
+  head: () => pageHead("Compras", "Mercancía recibida, cuentas por pagar y proveedores."),
   loader: ({ context }) =>
     ensureAll(context.queryClient, [settingsQuery, purchasesQuery, suppliersQuery, meQuery]),
   component: Compras,
@@ -54,13 +82,16 @@ export const Route = createFileRoute("/_authenticated/compras")({
 });
 
 function Compras() {
+  const { tab: searchTab } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { data: settings } = useSuspenseQuery(settingsQuery);
   const { data: purchases } = useSuspenseQuery(purchasesQuery);
   const { data: suppliers } = useSuspenseQuery(suppliersQuery);
   const { data: me } = useSuspenseQuery(meQuery);
   const rate = Number(settings.rate);
 
-  const [tab, setTab] = useState<"compras" | "proveedores">("compras");
+  const tab: ComprasTab = searchTab;
+  const setTab = (next: ComprasTab) => navigate({ search: { tab: next } });
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "anulada">("all");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -186,27 +217,17 @@ function Compras() {
         icon={Truck}
         iconTone="amber"
         title="Compras"
-        subtitle="Facturas de proveedores, entrada de mercancía al inventario y directorio de proveedores."
+        subtitle="Facturas de proveedores, cuentas por pagar y directorio en un solo módulo."
         actions={
-          tab === "compras" ? (
-            <div className="flex flex-wrap gap-2">
-              {pendingPay > 0.01 && (
-                <Button variant="outline" asChild>
-                  <Link to="/por-pagar">
-                    <HandCoins className="h-4 w-4 text-warning" /> Cuentas por pagar (
-                    {fmtUsd(pendingPay)})
-                  </Link>
-                </Button>
-              )}
-              <Button variant="accent" asChild>
-                <Link to="/compras/nueva">
-                  <Plus className="h-4 w-4" /> Registrar compra
-                </Link>
-              </Button>
-            </div>
-          ) : (
+          tab === "proveedores" ? (
             <Button variant="accent" onClick={() => setEditingSup("new")}>
               <Plus className="h-4 w-4" /> Nuevo proveedor
+            </Button>
+          ) : (
+            <Button variant="accent" asChild>
+              <Link to="/compras/nueva">
+                <Plus className="h-4 w-4" /> Registrar compra
+              </Link>
             </Button>
           )
         }
@@ -232,42 +253,59 @@ function Compras() {
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Segmented<"compras" | "proveedores">
+      <div className="overflow-hidden rounded-2xl border bg-card shadow-card">
+        <UnderlineTabs<ComprasTab>
           value={tab}
           onChange={setTab}
+          ariaLabel="Secciones de compras"
           options={[
-            { value: "compras", label: `Compras (${purchases.length})` },
-            { value: "proveedores", label: `Proveedores (${suppliers.length})` },
+            { value: "compras", label: "Compras", count: purchases.length, icon: Truck },
+            {
+              value: "por-pagar",
+              label: pendingPay > 0.01 ? `Por pagar (${fmtUsd(pendingPay)})` : "Por pagar",
+              icon: Landmark,
+            },
+            {
+              value: "proveedores",
+              label: "Proveedores",
+              count: suppliers.length,
+              icon: Building2,
+            },
           ]}
         />
-        <div className="relative min-w-0 w-full sm:min-w-52 sm:flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={
-              tab === "compras"
-                ? "Buscar por número, factura o proveedor…"
-                : "Buscar proveedor por nombre, RIF, contacto o rubro…"
-            }
-            className="pl-9"
-          />
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5">
+          <div className="relative min-w-0 w-full sm:min-w-52 sm:flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={
+                tab === "compras"
+                  ? "Buscar por número, factura o proveedor…"
+                  : tab === "por-pagar"
+                    ? "Buscar proveedor o factura por pagar…"
+                    : "Buscar proveedor por nombre, RIF, contacto o rubro…"
+              }
+              className="h-10 rounded-xl pl-9"
+            />
+          </div>
+          {tab === "compras" && (
+            <Segmented<"all" | "active" | "anulada">
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: "all", label: "Todas" },
+                { value: "active", label: "Activas" },
+                { value: "anulada", label: "Anuladas" },
+              ]}
+            />
+          )}
         </div>
-        {tab === "compras" && (
-          <Segmented<"all" | "active" | "anulada">
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[
-              { value: "all", label: "Todas" },
-              { value: "active", label: "Activas" },
-              { value: "anulada", label: "Anuladas" },
-            ]}
-          />
-        )}
       </div>
 
-      {tab === "compras" ? (
+      {tab === "por-pagar" ? (
+        <PorPagarPanel query={q} />
+      ) : tab === "compras" ? (
         filteredPurchases.length === 0 ? (
           <EmptyState icon={<Truck className="h-8 w-8" />} title="No hay compras aquí">
             Registra la primera compra para sumar mercancía al inventario.

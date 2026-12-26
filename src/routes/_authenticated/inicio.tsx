@@ -221,7 +221,7 @@ function Inicio() {
               </Link>
             </li>
             <li>
-              <Link to="/por-cobrar">
+              <Link to="/ventas" search={{ tab: "por-cobrar" }}>
                 <Row
                   icon={HandCoins}
                   iconTone={s.porCobrar > 0 ? "danger" : "success"}
@@ -237,7 +237,7 @@ function Inicio() {
               </Link>
             </li>
             <li>
-              <Link to="/por-pagar">
+              <Link to="/compras" search={{ tab: "por-pagar" }}>
                 <Row
                   icon={Landmark}
                   iconTone={s.porPagar > 0 ? "danger" : "success"}
@@ -264,7 +264,7 @@ function Inicio() {
               </Link>
             </li>
             <li>
-              <Link to="/por-cobrar">
+              <Link to="/ventas" search={{ tab: "por-cobrar" }}>
                 <Row
                   icon={Clock}
                   iconTone={s.overdue > 0 ? "danger" : "warning"}
@@ -276,7 +276,7 @@ function Inicio() {
               </Link>
             </li>
             <li>
-              <Link to="/inventario">
+              <Link to="/productos">
                 <Row
                   icon={Boxes}
                   iconTone="navy"

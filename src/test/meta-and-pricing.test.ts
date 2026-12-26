@@ -23,8 +23,10 @@ import {
   computeSaleTotals,
   computeTotalsForPayment,
   linesTotal,
+  nextSequentialProductCode,
   PAYMENT_METHODS,
   reservedByProduct,
+  resolveDocRate,
   stockBreakdown,
   type DocItem,
   type DocLike,
@@ -310,6 +312,23 @@ describe("Sale modifiers, proportional line scaling, and payment distribution", 
     expect(autoDivisas.totalUsd).toBe(10.3);
     expect(autoDivisas.inputAmount).toBe(10.3);
 
+    // By default (autoTaxByMethod = false), no tax is forced automatically
+    const defaultBs = computeTotalsForPayment(10, {}, { transferencia: 5000 });
+    expect(defaultBs.activeModifier).toBe("none");
+    expect(defaultBs.breakdown.total).toBe(10);
+    expect(defaultBs.breakdown.ivaUsd).toBe(0);
+
+    const defaultDivisas = computeFullMethodTarget(10, {}, "divisas", rate);
+    expect(defaultDivisas.activeModifier).toBe("none");
+    expect(defaultDivisas.totalUsd).toBe(10);
+    expect(defaultDivisas.inputAmount).toBe(10);
+
+    // Explicit modifier still works when chosen by cashier
+    const explicitIva = computeFullMethodTarget(10, { applyIva: true }, "transferencia", rate);
+    expect(explicitIva.activeModifier).toBe("iva");
+    expect(explicitIva.totalUsd).toBe(11.6);
+    expect(explicitIva.inputAmount).toBe(5800);
+
     const autoWithDiscount = computeFullMethodTarget(
       10,
       { discountPct: 10 },
@@ -475,5 +494,21 @@ describe("Bulk CSV/Excel product parser", () => {
     expect(res.rows[1]?.error).toContain("duplicado");
     expect(res.rows[2]?.action).toBe("error");
     expect(res.rows[2]?.error).toContain("nombre");
+  });
+});
+
+describe("Sequential product codes & per-sale exchange rate", () => {
+  it("generates deterministic sequential PROD-XXXX codes ignoring non-matching legacy codes", () => {
+    expect(nextSequentialProductCode([])).toBe("PROD-0001");
+    expect(nextSequentialProductCode(["HAR-123", "QUESO-9"])).toBe("PROD-0001");
+    expect(nextSequentialProductCode(["PROD-0001", "prod-0004", "HAR-999"])).toBe("PROD-0005");
+    expect(nextSequentialProductCode(["PROD-0012"])).toBe("PROD-0013");
+  });
+
+  it("preserves each document's saved exchange rate and falls back cleanly when missing", () => {
+    expect(resolveDocRate(48.5, 95)).toBe(48.5);
+    expect(resolveDocRate(0, 95)).toBe(95);
+    expect(resolveDocRate(null, 95)).toBe(95);
+    expect(resolveDocRate(undefined, 0)).toBe(1);
   });
 });

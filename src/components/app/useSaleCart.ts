@@ -15,6 +15,7 @@ import {
   creditAvailable,
   isComboProduct,
   linesTotal,
+  qtyInCart,
   repriceLines,
   reservedByProduct,
   round3,
@@ -70,8 +71,10 @@ export function useSaleCart(
   const debt = client ? clientDebt(docs, client.id) : 0;
   const creditLeft = client ? creditAvailable(Number(client.credit_limit), debt) : 0;
 
-  function add(p: Product, pres: Presentation | null) {
-    const line = buildLine(p, cart.kind, 1, pres);
+  function add(p: Product, pres: Presentation | null, qty = 1) {
+    const safeQty = round3(qty);
+    if (safeQty <= 0) return;
+    const line = buildLine(p, cart.kind, safeQty, pres);
     if (enforceStock && line.qty > available(p) + 0.0005) {
       const unitLabel = isComboProduct(p) ? "combos" : p.unit;
       toast.error(
@@ -81,6 +84,8 @@ export function useSaleCart(
     }
     patch(key, { lines: addToCart(cart.lines, line, p, cart.kind) });
   }
+
+  const inCartQty = (p: Product) => qtyInCart(cart.lines, p.id);
 
   function setCount(i: number, count: number) {
     const l = cart.lines[i];
@@ -179,6 +184,7 @@ export function useSaleCart(
     debt,
     creditLeft,
     available,
+    inCartQty,
     add,
     setCount,
     remove,

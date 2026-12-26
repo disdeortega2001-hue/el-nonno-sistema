@@ -493,7 +493,7 @@ function NuevoDoc() {
           applyIva: cart.applyIva,
           applyIgtf: cart.applyIgtf,
         }}
-        autoTaxByMethod
+        showModifiers
         rate={rate}
         description={cart.client?.name ?? "Cliente de contado"}
         allowCredit={!!cart.client && Number(cart.client.credit_limit) > 0}
