@@ -451,7 +451,6 @@ function Mostrador() {
             available={cart.available}
             onPick={cart.add}
             rate={rate}
-            panelKey="mostrador"
           />
         </div>
         <aside className="hidden md:block">

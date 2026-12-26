@@ -8,9 +8,6 @@ import {
   CalendarClock,
   Check,
   Download,
-  Layers,
-  LayoutGrid,
-  List,
   Pencil,
   Plus,
   Printer,
@@ -37,11 +34,10 @@ import {
 import { PageHeader, Segmented, StatCard } from "@/components/app/ui-bits";
 import { IconBadge, type IconTone } from "@/components/app/ModernIcons";
 import { ensureAll, pageHead, RouteError, RouteNotFound } from "@/components/app/route-bits";
-import { CategoryPanel, useCollapsedPanel } from "@/components/app/CategoryPanel";
+import { CategoryChips } from "@/components/app/ProductPicker";
 import { CategoryImage } from "@/components/app/CategoryImage";
 import { ConfirmButton } from "@/components/app/ConfirmButton";
 import { ProductFormDialog } from "@/components/app/ProductFormDialog";
-import { CatalogoProductos } from "@/components/app/CatalogoProductos";
 import {
   api,
   categoriesQuery,
@@ -94,7 +90,7 @@ export const Route = createFileRoute("/_authenticated/inventario")({
   notFoundComponent: RouteNotFound,
 });
 
-type Tab = "existencias" | "carga" | "movimientos" | "vencimientos" | "catalogo";
+type Tab = "existencias" | "carga" | "movimientos" | "vencimientos";
 type MoveFilter = "all" | "compra" | "venta" | "ajuste" | "merma" | "anulacion";
 
 interface QuickDraft {
@@ -123,7 +119,6 @@ const INV_TABS: {
   { id: "carga", label: "Carga rápida", icon: Save, tone: "amber" },
   { id: "movimientos", label: "Movimientos", icon: ArrowDownUp, tone: "info" },
   { id: "vencimientos", label: "Vencimientos", icon: CalendarClock, tone: "warning" },
-  { id: "catalogo", label: "Catálogo", icon: Layers, tone: "success" },
 ];
 
 function Inventario() {
@@ -137,8 +132,6 @@ function Inventario() {
 
   const [tab, setTab] = useState<Tab>("existencias");
   const [cat, setCat] = useState("all");
-  const panel = useCollapsedPanel("inventario-categorias");
-  const [existView, setExistView] = useState<"tarjetas" | "tabla">("tarjetas");
   const [q, setQ] = useState("");
   const [onlyLow, setOnlyLow] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"active" | "inactive" | "all">("active");
@@ -828,10 +821,19 @@ function Inventario() {
                   )}
                 </div>
               </div>
+
+              <div className="-mx-4 px-4 sm:-mx-5 sm:px-5">
+                <CategoryChips
+                  categories={categories}
+                  value={cat}
+                  onChange={setCat}
+                  counts={categoryCounts}
+                  variant="underline"
+                />
+              </div>
             </>
           )}
 
-          {tab === "catalogo" && <CatalogoProductos embedded />}
           {tab === "movimientos" && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border bg-muted/60 p-1">
@@ -910,549 +912,308 @@ function Inventario() {
           )}
         </div>
 
-        {(tab === "existencias" || tab === "carga") && (
-          <div className="lg:flex lg:items-start">
-            <div className="shrink-0 p-3 sm:p-4">
-              <CategoryPanel
-                categories={categories}
-                value={cat}
-                onChange={setCat}
-                counts={categoryCounts}
-                collapsed={panel.collapsed}
-                onToggle={panel.toggle}
-              />
+        {/* Tab 1: Existencias */}
+        {tab === "existencias" &&
+          (filteredProducts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+              <IconBadge icon={Boxes} tone="navy" size="lg" className="mb-3" />
+              <p className="text-base font-semibold text-foreground">
+                No hay productos que coincidan
+              </p>
+              <p className="mt-1 max-w-md text-sm text-muted-foreground">
+                Prueba otro filtro, limpia la búsqueda o registra un nuevo producto en el catálogo.
+              </p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                {hasFilters && (
+                  <Button variant="outline" size="sm" onClick={resetFilters}>
+                    <RotateCcw className="h-4 w-4" /> Limpiar filtros
+                  </Button>
+                )}
+                <Button variant="accent" size="sm" onClick={() => setEditingProduct("new")}>
+                  <Plus className="h-4 w-4" /> Registrar producto
+                </Button>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              {/* Tab 1: Existencias */}
-              {tab === "existencias" &&
-                (filteredProducts.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-                    <IconBadge icon={Boxes} tone="navy" size="lg" className="mb-3" />
-                    <p className="text-base font-semibold text-foreground">
-                      No hay productos que coincidan
-                    </p>
-                    <p className="mt-1 max-w-md text-sm text-muted-foreground">
-                      Prueba otro filtro, limpia la búsqueda o registra un nuevo producto en el
-                      catálogo.
-                    </p>
-                    <div className="mt-5 flex flex-wrap justify-center gap-2">
-                      {hasFilters && (
-                        <Button variant="outline" size="sm" onClick={resetFilters}>
-                          <RotateCcw className="h-4 w-4" /> Limpiar filtros
-                        </Button>
-                      )}
-                      <Button variant="accent" size="sm" onClick={() => setEditingProduct("new")}>
-                        <Plus className="h-4 w-4" /> Registrar producto
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-end border-b px-3 py-2 sm:px-4">
-                      <div className="inline-flex items-center gap-0.5 rounded-xl border bg-muted/60 p-1">
-                        <button
-                          type="button"
-                          onClick={() => setExistView("tarjetas")}
-                          aria-pressed={existView === "tarjetas"}
-                          title="Vista en tarjetas"
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2.5 sm:px-5">Producto</th>
+                    <th className="px-4 py-2.5 text-right whitespace-nowrap">Costo / Detal</th>
+                    <th className="px-4 py-2.5 text-right whitespace-nowrap">Físico</th>
+                    <th className="px-4 py-2.5 text-right whitespace-nowrap">Apartado</th>
+                    <th className="px-4 py-2.5 text-right whitespace-nowrap">Disponible</th>
+                    <th className="px-4 py-2.5 text-right whitespace-nowrap">Mín.</th>
+                    <th className="px-4 py-2.5 text-right whitespace-nowrap">Valor costo</th>
+                    <th className="px-4 py-2.5 text-right whitespace-nowrap sm:px-5">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredProducts.map((p) => {
+                    const c = catById.get(p.category_id ?? "");
+                    const combo = isComboProduct(p);
+                    const res = combo ? 0 : (reserved.get(p.id) ?? 0);
+                    const avail = combo
+                      ? comboStockAvailable(p, products, reserved)
+                      : Number(p.stock) - res;
+                    const low = !combo && avail <= Number(p.min_stock);
+                    return (
+                      <tr key={p.id} className="border-t transition-colors hover:bg-muted/35">
+                        <td className="min-w-[230px] px-4 py-3 sm:px-5">
+                          <div className="flex items-start gap-3">
+                            {p.meta?.image ? (
+                              <img
+                                src={p.meta.image}
+                                alt={p.name}
+                                referrerPolicy="no-referrer"
+                                className="h-10 w-10 shrink-0 rounded-xl border object-cover"
+                              />
+                            ) : (
+                              <CategoryImage
+                                category={c}
+                                className="h-10 w-10 shrink-0 rounded-xl"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold leading-snug text-foreground">
+                                  {p.name}
+                                </span>
+                                {combo && <Badge variant="info">Combo</Badge>}
+                                {!p.active && <Badge variant="muted">Inactivo</Badge>}
+                              </div>
+                              <p className="mt-0.5 text-xs text-muted-foreground">
+                                {p.code} · {c?.name ?? "Sin categoría"}
+                                {p.meta?.brand ? ` · ${p.meta.brand}` : ""}
+                                {p.meta?.location ? ` · ${p.meta.location}` : ""}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular">
+                          <p className="text-xs text-muted-foreground">{fmtUsd(p.cost)}</p>
+                          <p className="font-semibold text-foreground">{fmtUsd(p.price_detal)}</p>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular">
+                          {combo ? (
+                            <span className="text-xs text-muted-foreground">Armado</span>
+                          ) : (
+                            stockBreakdown(Number(p.stock), p.unit, p.presentations)
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular text-muted-foreground">
+                          {res > 0 ? `${fmtQty(res)} ${p.unit}` : "—"}
+                        </td>
+                        <td
                           className={cn(
-                            "inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors",
-                            existView === "tarjetas"
-                              ? "bg-panel text-panel-foreground shadow-xs"
-                              : "text-muted-foreground hover:text-foreground",
+                            "whitespace-nowrap px-4 py-3 text-right font-bold tabular",
+                            combo
+                              ? avail <= 0
+                                ? "text-destructive"
+                                : "text-info"
+                              : low
+                                ? "text-destructive"
+                                : "text-success",
                           )}
                         >
-                          <LayoutGrid className="h-3.5 w-3.5" />
-                          <span>Tarjetas</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setExistView("tabla")}
-                          aria-pressed={existView === "tabla"}
-                          title="Vista en tabla"
-                          className={cn(
-                            "inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors",
-                            existView === "tabla"
-                              ? "bg-panel text-panel-foreground shadow-xs"
-                              : "text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          <List className="h-3.5 w-3.5" />
-                          <span>Tabla</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {existView === "tarjetas" ? (
-                      <div className="grid gap-3 p-3 sm:grid-cols-2 sm:p-4 2xl:grid-cols-3">
-                        {filteredProducts.map((p) => {
-                          const c = catById.get(p.category_id ?? "");
-                          const combo = isComboProduct(p);
-                          const res = combo ? 0 : (reserved.get(p.id) ?? 0);
-                          const avail = combo
-                            ? comboStockAvailable(p, products, reserved)
-                            : Number(p.stock) - res;
-                          const low = !combo && avail <= Number(p.min_stock);
-                          const availTone = combo
-                            ? avail <= 0
-                              ? "text-destructive"
-                              : "text-info"
-                            : low
-                              ? "text-destructive"
-                              : "text-success";
-                          return (
-                            <article
-                              key={p.id}
-                              className={cn(
-                                "flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-background transition-shadow hover:shadow-md",
-                                !p.active && "opacity-70",
-                              )}
-                            >
-                              <div className="flex gap-3 p-3.5">
-                                {p.meta?.image ? (
-                                  <img
-                                    src={p.meta.image}
-                                    alt={p.name}
-                                    referrerPolicy="no-referrer"
-                                    loading="lazy"
-                                    className="h-20 w-20 shrink-0 rounded-xl border object-cover"
-                                  />
-                                ) : (
-                                  <CategoryImage
-                                    category={c}
-                                    className="h-20 w-20 shrink-0 rounded-xl"
-                                  />
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <p className="font-semibold leading-snug text-foreground">
-                                    {p.name}
-                                  </p>
-                                  <div className="mt-1 flex flex-wrap gap-1">
-                                    {combo && <Badge variant="info">Combo</Badge>}
-                                    {!p.active && <Badge variant="muted">Inactivo</Badge>}
-                                    {low && <Badge variant="danger">Bajo mínimo</Badge>}
-                                  </div>
-                                  <p className="mt-1 truncate text-xs text-muted-foreground">
-                                    {p.code} · {c?.name ?? "Sin categoría"}
-                                    {p.meta?.brand ? ` · ${p.meta.brand}` : ""}
-                                  </p>
-                                  {p.meta?.location && (
-                                    <p className="truncate text-xs text-muted-foreground">
-                                      Ubicación: {p.meta.location}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="grid grid-cols-3 divide-x border-y bg-muted/25 text-center">
-                                <div className="px-2 py-2.5">
-                                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                    Disponible
-                                  </p>
-                                  <p
-                                    className={cn(
-                                      "mt-0.5 font-display text-lg font-extrabold leading-none tabular",
-                                      availTone,
-                                    )}
-                                  >
-                                    {fmtQty(avail)}
-                                    <span className="ml-1 font-sans text-[11px] font-semibold">
-                                      {combo ? "combos" : p.unit}
-                                    </span>
-                                  </p>
-                                </div>
-                                <div className="px-2 py-2.5">
-                                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                    Físico
-                                  </p>
-                                  <p className="mt-0.5 text-sm font-semibold tabular text-foreground">
-                                    {combo
-                                      ? "Armado"
-                                      : stockBreakdown(Number(p.stock), p.unit, p.presentations)}
-                                  </p>
-                                  {res > 0 && (
-                                    <p className="text-[11px] text-muted-foreground tabular">
-                                      Apartado {fmtQty(res)}
-                                    </p>
-                                  )}
-                                </div>
-                                <div className="px-2 py-2.5">
-                                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                    Mínimo
-                                  </p>
-                                  <p className="mt-0.5 text-sm font-semibold tabular text-foreground">
-                                    {combo ? "—" : fmtQty(p.min_stock)}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="mt-auto flex items-center justify-between gap-2 px-3.5 py-2.5">
-                                <div className="min-w-0 text-xs tabular">
-                                  <p className="text-muted-foreground">Costo {fmtUsd(p.cost)}</p>
-                                  <p className="font-semibold text-foreground">
-                                    Detal {fmtUsd(p.price_detal)}
-                                  </p>
-                                </div>
-                                <div className="flex shrink-0 items-center gap-1">
-                                  {!combo && (
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      onClick={() => openAdjust(p, "ajuste")}
-                                      title="Ajustar stock o merma"
-                                    >
-                                      <ArrowDownUp className="h-3.5 w-3.5" /> Ajustar
-                                    </Button>
-                                  )}
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => setEditingProduct(p)}
-                                    aria-label="Editar producto"
-                                    title="Editar producto"
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <ConfirmButton
-                                    variant="ghost"
-                                    size="icon"
-                                    className="text-destructive"
-                                    title={`¿Eliminar ${p.name}?`}
-                                    description="Si el producto ya tiene ventas o compras registradas, desactívalo en lugar de eliminarlo."
-                                    confirmLabel="Eliminar"
-                                    onConfirm={async () => {
-                                      try {
-                                        await deleteProduct.mutateAsync(p.id);
-                                        toast.success("Producto eliminado");
-                                      } catch (err) {
-                                        toast.error(
-                                          "No se puede eliminar porque tiene historial. Edítalo y desactívalo en su lugar.",
-                                        );
-                                        throw err;
-                                      }
-                                    }}
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </ConfirmButton>
-                                </div>
-                              </div>
-                            </article>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                          <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
-                            <tr>
-                              <th className="px-4 py-2.5 sm:px-5">Producto</th>
-                              <th className="px-4 py-2.5 text-right whitespace-nowrap">
-                                Costo / Detal
-                              </th>
-                              <th className="px-4 py-2.5 text-right whitespace-nowrap">Físico</th>
-                              <th className="px-4 py-2.5 text-right whitespace-nowrap">Apartado</th>
-                              <th className="px-4 py-2.5 text-right whitespace-nowrap">
-                                Disponible
-                              </th>
-                              <th className="px-4 py-2.5 text-right whitespace-nowrap">Mín.</th>
-                              <th className="px-4 py-2.5 text-right whitespace-nowrap">
-                                Valor costo
-                              </th>
-                              <th className="px-4 py-2.5 text-right whitespace-nowrap sm:px-5">
-                                Acciones
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {filteredProducts.map((p) => {
-                              const c = catById.get(p.category_id ?? "");
-                              const combo = isComboProduct(p);
-                              const res = combo ? 0 : (reserved.get(p.id) ?? 0);
-                              const avail = combo
-                                ? comboStockAvailable(p, products, reserved)
-                                : Number(p.stock) - res;
-                              const low = !combo && avail <= Number(p.min_stock);
-                              return (
-                                <tr
-                                  key={p.id}
-                                  className="border-t transition-colors hover:bg-muted/35"
-                                >
-                                  <td className="min-w-[230px] px-4 py-3 sm:px-5">
-                                    <div className="flex items-start gap-3">
-                                      {p.meta?.image ? (
-                                        <img
-                                          src={p.meta.image}
-                                          alt={p.name}
-                                          referrerPolicy="no-referrer"
-                                          className="h-10 w-10 shrink-0 rounded-xl border object-cover"
-                                        />
-                                      ) : (
-                                        <CategoryImage
-                                          category={c}
-                                          className="h-10 w-10 shrink-0 rounded-xl"
-                                        />
-                                      )}
-                                      <div className="min-w-0 flex-1">
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                          <span className="font-semibold leading-snug text-foreground">
-                                            {p.name}
-                                          </span>
-                                          {combo && <Badge variant="info">Combo</Badge>}
-                                          {!p.active && <Badge variant="muted">Inactivo</Badge>}
-                                        </div>
-                                        <p className="mt-0.5 text-xs text-muted-foreground">
-                                          {p.code} · {c?.name ?? "Sin categoría"}
-                                          {p.meta?.brand ? ` · ${p.meta.brand}` : ""}
-                                          {p.meta?.location ? ` · ${p.meta.location}` : ""}
-                                        </p>
-                                      </div>
-                                    </div>
-                                  </td>
-                                  <td className="whitespace-nowrap px-4 py-3 text-right tabular">
-                                    <p className="text-xs text-muted-foreground">
-                                      {fmtUsd(p.cost)}
-                                    </p>
-                                    <p className="font-semibold text-foreground">
-                                      {fmtUsd(p.price_detal)}
-                                    </p>
-                                  </td>
-                                  <td className="whitespace-nowrap px-4 py-3 text-right tabular">
-                                    {combo ? (
-                                      <span className="text-xs text-muted-foreground">Armado</span>
-                                    ) : (
-                                      stockBreakdown(Number(p.stock), p.unit, p.presentations)
-                                    )}
-                                  </td>
-                                  <td className="whitespace-nowrap px-4 py-3 text-right tabular text-muted-foreground">
-                                    {res > 0 ? `${fmtQty(res)} ${p.unit}` : "—"}
-                                  </td>
-                                  <td
-                                    className={cn(
-                                      "whitespace-nowrap px-4 py-3 text-right font-bold tabular",
-                                      combo
-                                        ? avail <= 0
-                                          ? "text-destructive"
-                                          : "text-info"
-                                        : low
-                                          ? "text-destructive"
-                                          : "text-success",
-                                    )}
-                                  >
-                                    {fmtQty(avail)} {combo ? "combos" : p.unit}
-                                  </td>
-                                  <td className="whitespace-nowrap px-4 py-3 text-right tabular text-muted-foreground">
-                                    {combo ? "—" : fmtQty(p.min_stock)}
-                                  </td>
-                                  <td className="whitespace-nowrap px-4 py-3 text-right tabular font-medium">
-                                    {combo ? "—" : fmtUsd(Number(p.stock) * Number(p.cost))}
-                                  </td>
-                                  <td className="whitespace-nowrap px-4 py-3 text-right sm:px-5">
-                                    <div className="inline-flex items-center gap-1">
-                                      {!combo && (
-                                        <Button
-                                          variant="outline"
-                                          size="sm"
-                                          onClick={() => openAdjust(p, "ajuste")}
-                                          title="Ajustar stock o merma"
-                                        >
-                                          <ArrowDownUp className="h-3.5 w-3.5" /> Ajustar
-                                        </Button>
-                                      )}
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        onClick={() => setEditingProduct(p)}
-                                        aria-label="Editar producto"
-                                        title="Editar producto"
-                                      >
-                                        <Pencil className="h-4 w-4" />
-                                      </Button>
-                                      <ConfirmButton
-                                        variant="ghost"
-                                        size="icon"
-                                        className="text-destructive"
-                                        title={`¿Eliminar ${p.name}?`}
-                                        description="Si el producto ya tiene ventas o compras registradas, desactívalo en lugar de eliminarlo."
-                                        confirmLabel="Eliminar"
-                                        onConfirm={async () => {
-                                          try {
-                                            await deleteProduct.mutateAsync(p.id);
-                                            toast.success("Producto eliminado");
-                                          } catch (err) {
-                                            toast.error(
-                                              "No se puede eliminar porque tiene historial. Edítalo y desactívalo en su lugar.",
-                                            );
-                                            throw err;
-                                          }
-                                        }}
-                                      >
-                                        <Trash2 className="h-4 w-4" />
-                                      </ConfirmButton>
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </>
-                ))}
-
-              {/* Tab 2: Carga rápida */}
-              {tab === "carga" && (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/25 px-4 py-3 sm:px-5">
-                    <p className="text-xs text-muted-foreground sm:text-sm">
-                      Edita cantidades (horneo del día o conteo físico) y precios de varios
-                      productos a la vez.
-                    </p>
-                    <div className="flex items-center gap-2">
-                      {dirtyItems.length > 0 && (
-                        <Button variant="ghost" size="sm" onClick={() => setDrafts({})}>
-                          Descartar
-                        </Button>
-                      )}
-                      <Button
-                        variant="accent"
-                        size="sm"
-                        disabled={dirtyItems.length === 0 || saveBatch.isPending}
-                        onClick={applyBatchSave}
-                      >
-                        <Save className="h-4 w-4" />
-                        {saveBatch.isPending
-                          ? "Guardando…"
-                          : `Guardar cambios (${dirtyItems.length})`}
-                      </Button>
-                    </div>
-                  </div>
-
-                  {cargaProducts.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-                      <IconBadge icon={Save} tone="amber" size="lg" className="mb-3" />
-                      <p className="text-base font-semibold text-foreground">
-                        No hay productos para editar
-                      </p>
-                      <p className="mt-1 max-w-md text-sm text-muted-foreground">
-                        Limpia los filtros o registra un nuevo producto para comenzar a cargar tu
-                        inventario.
-                      </p>
-                      <div className="mt-5 flex flex-wrap justify-center gap-2">
-                        {hasFilters && (
-                          <Button variant="outline" size="sm" onClick={resetFilters}>
-                            <RotateCcw className="h-4 w-4" /> Limpiar filtros
-                          </Button>
-                        )}
-                        <Button variant="accent" size="sm" onClick={() => setEditingProduct("new")}>
-                          <Plus className="h-4 w-4" /> Registrar producto
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
-                          <tr>
-                            <th className="px-4 py-2.5 sm:px-5">Producto</th>
-                            <th className="px-3 py-2.5 text-right whitespace-nowrap">
-                              Stock físico
-                            </th>
-                            <th className="px-3 py-2.5 text-right whitespace-nowrap">Mínimo</th>
-                            <th className="px-3 py-2.5 text-right whitespace-nowrap">Costo ($)</th>
-                            <th className="px-3 py-2.5 text-right whitespace-nowrap">Detal ($)</th>
-                            <th className="px-4 py-2.5 text-right whitespace-nowrap sm:px-5">
-                              Mayor ($)
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {cargaProducts.map((p) => {
-                            const c = catById.get(p.category_id ?? "");
-                            const d = drafts[p.id] ?? {};
-                            const modified = Object.values(d).some((v) => v !== undefined);
-                            return (
-                              <tr
-                                key={p.id}
-                                className={cn(
-                                  "border-t transition-colors",
-                                  modified ? "bg-accent/10" : "hover:bg-muted/35",
-                                )}
+                          {fmtQty(avail)} {combo ? "combos" : p.unit}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular text-muted-foreground">
+                          {combo ? "—" : fmtQty(p.min_stock)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular font-medium">
+                          {combo ? "—" : fmtUsd(Number(p.stock) * Number(p.cost))}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right sm:px-5">
+                          <div className="inline-flex items-center gap-1">
+                            {!combo && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openAdjust(p, "ajuste")}
+                                title="Ajustar stock o merma"
                               >
-                                <td className="min-w-[220px] px-4 py-2.5 sm:px-5">
-                                  <div className="flex items-center gap-3">
-                                    <CategoryImage
-                                      category={c}
-                                      className="h-9 w-9 shrink-0 rounded-xl"
-                                    />
-                                    <div className="min-w-0">
-                                      <p className="font-semibold leading-snug text-foreground">
-                                        {p.name}
-                                      </p>
-                                      <p className="text-xs text-muted-foreground">
-                                        {p.code} · {p.unit}
-                                        {p.meta?.brand ? ` · ${p.meta.brand}` : ""}
-                                      </p>
-                                    </div>
-                                  </div>
-                                </td>
-                                <td className="px-3 py-2.5">
-                                  <Input
-                                    inputMode="decimal"
-                                    className="ml-auto h-9 w-24 text-right tabular sm:w-28"
-                                    value={d.stock ?? fmtQty(p.stock)}
-                                    onChange={(e) => setDraftField(p.id, "stock", e.target.value)}
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5">
-                                  <Input
-                                    inputMode="decimal"
-                                    className="ml-auto h-9 w-24 text-right tabular"
-                                    value={d.min_stock ?? fmtQty(p.min_stock)}
-                                    onChange={(e) =>
-                                      setDraftField(p.id, "min_stock", e.target.value)
-                                    }
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5">
-                                  <Input
-                                    inputMode="decimal"
-                                    className="ml-auto h-9 w-24 text-right tabular sm:w-28"
-                                    value={d.cost ?? fmtNum(p.cost)}
-                                    onChange={(e) => setDraftField(p.id, "cost", e.target.value)}
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5">
-                                  <Input
-                                    inputMode="decimal"
-                                    className="ml-auto h-9 w-24 text-right tabular sm:w-28"
-                                    value={d.price_detal ?? fmtNum(p.price_detal)}
-                                    onChange={(e) =>
-                                      setDraftField(p.id, "price_detal", e.target.value)
-                                    }
-                                  />
-                                </td>
-                                <td className="px-4 py-2.5 sm:px-5">
-                                  <Input
-                                    inputMode="decimal"
-                                    className="ml-auto h-9 w-24 text-right tabular sm:w-28"
-                                    value={d.price_mayor ?? fmtNum(p.price_mayor)}
-                                    onChange={(e) =>
-                                      setDraftField(p.id, "price_mayor", e.target.value)
-                                    }
-                                  />
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </>
-              )}
+                                <ArrowDownUp className="h-3.5 w-3.5" /> Ajustar
+                              </Button>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => setEditingProduct(p)}
+                              aria-label="Editar producto"
+                              title="Editar producto"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <ConfirmButton
+                              variant="ghost"
+                              size="icon"
+                              className="text-destructive"
+                              title={`¿Eliminar ${p.name}?`}
+                              description="Si el producto ya tiene ventas o compras registradas, desactívalo en lugar de eliminarlo."
+                              confirmLabel="Eliminar"
+                              onConfirm={async () => {
+                                try {
+                                  await deleteProduct.mutateAsync(p.id);
+                                  toast.success("Producto eliminado");
+                                } catch (err) {
+                                  toast.error(
+                                    "No se puede eliminar porque tiene historial. Edítalo y desactívalo en su lugar.",
+                                  );
+                                  throw err;
+                                }
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </ConfirmButton>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          </div>
+          ))}
+
+        {/* Tab 2: Carga rápida */}
+        {tab === "carga" && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/25 px-4 py-3 sm:px-5">
+              <p className="text-xs text-muted-foreground sm:text-sm">
+                Edita cantidades (horneo del día o conteo físico) y precios de varios productos a la
+                vez.
+              </p>
+              <div className="flex items-center gap-2">
+                {dirtyItems.length > 0 && (
+                  <Button variant="ghost" size="sm" onClick={() => setDrafts({})}>
+                    Descartar
+                  </Button>
+                )}
+                <Button
+                  variant="accent"
+                  size="sm"
+                  disabled={dirtyItems.length === 0 || saveBatch.isPending}
+                  onClick={applyBatchSave}
+                >
+                  <Save className="h-4 w-4" />
+                  {saveBatch.isPending ? "Guardando…" : `Guardar cambios (${dirtyItems.length})`}
+                </Button>
+              </div>
+            </div>
+
+            {cargaProducts.length === 0 ? (
+              <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+                <IconBadge icon={Save} tone="amber" size="lg" className="mb-3" />
+                <p className="text-base font-semibold text-foreground">
+                  No hay productos para editar
+                </p>
+                <p className="mt-1 max-w-md text-sm text-muted-foreground">
+                  Limpia los filtros o registra un nuevo producto para comenzar a cargar tu
+                  inventario.
+                </p>
+                <div className="mt-5 flex flex-wrap justify-center gap-2">
+                  {hasFilters && (
+                    <Button variant="outline" size="sm" onClick={resetFilters}>
+                      <RotateCcw className="h-4 w-4" /> Limpiar filtros
+                    </Button>
+                  )}
+                  <Button variant="accent" size="sm" onClick={() => setEditingProduct("new")}>
+                    <Plus className="h-4 w-4" /> Registrar producto
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2.5 sm:px-5">Producto</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Stock físico</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Mínimo</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Costo ($)</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Detal ($)</th>
+                      <th className="px-4 py-2.5 text-right whitespace-nowrap sm:px-5">
+                        Mayor ($)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cargaProducts.map((p) => {
+                      const c = catById.get(p.category_id ?? "");
+                      const d = drafts[p.id] ?? {};
+                      const modified = Object.values(d).some((v) => v !== undefined);
+                      return (
+                        <tr
+                          key={p.id}
+                          className={cn(
+                            "border-t transition-colors",
+                            modified ? "bg-accent/10" : "hover:bg-muted/35",
+                          )}
+                        >
+                          <td className="min-w-[220px] px-4 py-2.5 sm:px-5">
+                            <div className="flex items-center gap-3">
+                              <CategoryImage category={c} className="h-9 w-9 shrink-0 rounded-xl" />
+                              <div className="min-w-0">
+                                <p className="font-semibold leading-snug text-foreground">
+                                  {p.name}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {p.code} · {p.unit}
+                                  {p.meta?.brand ? ` · ${p.meta.brand}` : ""}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <Input
+                              inputMode="decimal"
+                              className="ml-auto h-9 w-24 text-right tabular sm:w-28"
+                              value={d.stock ?? fmtQty(p.stock)}
+                              onChange={(e) => setDraftField(p.id, "stock", e.target.value)}
+                            />
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <Input
+                              inputMode="decimal"
+                              className="ml-auto h-9 w-24 text-right tabular"
+                              value={d.min_stock ?? fmtQty(p.min_stock)}
+                              onChange={(e) => setDraftField(p.id, "min_stock", e.target.value)}
+                            />
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <Input
+                              inputMode="decimal"
+                              className="ml-auto h-9 w-24 text-right tabular sm:w-28"
+                              value={d.cost ?? fmtNum(p.cost)}
+                              onChange={(e) => setDraftField(p.id, "cost", e.target.value)}
+                            />
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <Input
+                              inputMode="decimal"
+                              className="ml-auto h-9 w-24 text-right tabular sm:w-28"
+                              value={d.price_detal ?? fmtNum(p.price_detal)}
+                              onChange={(e) => setDraftField(p.id, "price_detal", e.target.value)}
+                            />
+                          </td>
+                          <td className="px-4 py-2.5 sm:px-5">
+                            <Input
+                              inputMode="decimal"
+                              className="ml-auto h-9 w-24 text-right tabular sm:w-28"
+                              value={d.price_mayor ?? fmtNum(p.price_mayor)}
+                              onChange={(e) => setDraftField(p.id, "price_mayor", e.target.value)}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
 
         {/* Tab 3: Movimientos */}

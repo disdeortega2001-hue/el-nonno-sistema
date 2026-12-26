@@ -86,6 +86,7 @@ export function ProductFormDialog({
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const { data: allProducts = [] } = useQuery(productsQuery);
+  // Código sugerido en secuencia PRD-#### (no reutiliza huecos).
   const suggestedCode = useMemo(
     () => nextProductCode(allProducts.map((p) => p.code)),
     [allProducts],
@@ -446,18 +447,18 @@ export function ProductFormDialog({
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1">
               <div className="flex items-center justify-between">
-                <Label htmlFor="pfCode">Código</Label>
+                <Label htmlFor="pfCode">Código (opcional)</Label>
                 <button
                   type="button"
                   onClick={() => setCode(suggestedCode)}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-info hover:underline"
                 >
-                  <Sparkles className="h-3 w-3" /> Siguiente ({suggestedCode})
+                  <Sparkles className="h-3 w-3" /> Auto
                 </button>
               </div>
               <Input
                 id="pfCode"
-                placeholder={`Vacío = ${suggestedCode}`}
+                placeholder="Se genera automático si se deja vacío"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
               />
@@ -624,7 +625,7 @@ export function ProductFormDialog({
                   <b className="text-foreground">{comboMetrics.availablePacks} combos</b>
                 </span>
               </div>
-              <div className="grid gap-3 sm:grid-cols-[1fr_90px_auto]">
+              <div className="grid gap-2 sm:grid-cols-[1fr_90px_auto]">
                 <Select value={pickCompId} onValueChange={setPickCompId}>
                   <SelectTrigger className="bg-card">
                     <SelectValue placeholder="Elegir producto componente…" />
@@ -923,7 +924,7 @@ export function ProductFormDialog({
               {presList.map((pr, idx) => (
                 <div
                   key={idx}
-                  className="grid grid-cols-2 items-end gap-3 rounded-lg border bg-muted/20 p-3 sm:grid-cols-[1.2fr_0.7fr_1fr_1fr_auto] sm:gap-3 sm:border-0 sm:bg-transparent sm:p-0"
+                  className="grid grid-cols-2 items-end gap-2 rounded-lg border bg-muted/20 p-2 sm:grid-cols-[1.2fr_0.7fr_1fr_1fr_auto] sm:border-0 sm:bg-transparent sm:p-0"
                 >
                   <div className="col-span-2 space-y-1 sm:col-span-1">
                     <Label className="text-xs">Nombre</Label>

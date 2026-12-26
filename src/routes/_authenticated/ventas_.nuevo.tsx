@@ -330,7 +330,6 @@ function NuevoDoc() {
               available={tipo === "cotizacion" ? () => Infinity : cart.available}
               onPick={cart.add}
               compact
-              panelKey="ventas-nuevo"
             />
           </div>
           <Panel title="Lleva" className="h-fit space-y-3 lg:sticky lg:top-4">
