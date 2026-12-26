@@ -35,6 +35,7 @@ import { api, productsQuery, useDbMutation, type Category, type Product } from "
 import { fmtNum, fmtQty, fmtUsd, parseAmount, round2 } from "@/lib/format";
 import { compressImageFile } from "@/lib/image";
 import { packProductPresentations, type ComboComponent } from "@/lib/meta";
+import { nextProductCode } from "@/lib/product-code";
 import type { Presentation } from "@/lib/pricing";
 import { round3 } from "@/lib/pricing";
 
@@ -46,17 +47,6 @@ interface PresDraft {
 }
 
 const UNITS = ["und", "kg", "lt", "pq", "cja", "bot", "doc"] as const;
-
-function autoCodeFromName(name: string) {
-  const clean = name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9]/g, "")
-    .toUpperCase()
-    .slice(0, 4);
-  const rand = Math.floor(100 + Math.random() * 900);
-  return `${clean || "PROD"}-${rand}`;
-}
 
 export function ProductFormDialog({
   editing,
@@ -96,6 +86,11 @@ export function ProductFormDialog({
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const { data: allProducts = [] } = useQuery(productsQuery);
+  // Código sugerido en secuencia PRD-#### (no reutiliza huecos).
+  const suggestedCode = useMemo(
+    () => nextProductCode(allProducts.map((p) => p.code)),
+    [allProducts],
+  );
   const [isCombo, setIsCombo] = useState(false);
   const [comboItems, setComboItems] = useState<{ product_id: string; qty: string }[]>([]);
   const [pickCompId, setPickCompId] = useState<string>("");
@@ -266,7 +261,7 @@ export function ProductFormDialog({
       return;
     }
 
-    const finalCode = (code.trim() || autoCodeFromName(name)).toUpperCase();
+    const finalCode = (code.trim() || suggestedCode).toUpperCase();
 
     const cleanCombo: ComboComponent[] = isCombo
       ? comboItems
@@ -455,7 +450,7 @@ export function ProductFormDialog({
                 <Label htmlFor="pfCode">Código (opcional)</Label>
                 <button
                   type="button"
-                  onClick={() => setCode(autoCodeFromName(name))}
+                  onClick={() => setCode(suggestedCode)}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-info hover:underline"
                 >
                   <Sparkles className="h-3 w-3" /> Auto

@@ -18,6 +18,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -50,6 +51,13 @@ import type {
   UserRole,
 } from "./db";
 import { normalizeWeekdayList } from "./employees";
+import {
+  applyProductCosts,
+  costMapFromDocs,
+  LEGACY_COST_FIELD,
+  legacyCostOf,
+  PRODUCT_COSTS_COLLECTION,
+} from "./product-costs";
 import { localDay, round2 } from "./format";
 import {
   auth,
@@ -308,7 +316,7 @@ export function mapCategoryDoc(id: string, raw: DocumentData): Category {
   };
 }
 
-export function mapProductDoc(id: string, raw: DocumentData): Product {
+export function mapProductDoc(id: string, raw: DocumentData, cost = 0): Product {
   const { presentations, meta } = unpackProductPresentations(raw["presentations"]);
   return {
     id: String(raw["id"] ?? id),
@@ -316,7 +324,7 @@ export function mapProductDoc(id: string, raw: DocumentData): Product {
     name: String(raw["name"] ?? ""),
     category_id: (raw["category_id"] as string | null) ?? null,
     unit: String(raw["unit"] ?? "und"),
-    cost: Number(raw["cost"] ?? 0),
+    cost,
     price_detal: Number(raw["price_detal"] ?? 0),
     price_mayor: Number(raw["price_mayor"] ?? 0),
     stock: Number(raw["stock"] ?? 0),
@@ -925,6 +933,42 @@ async function listBizCollection(name: string, maxRows: number) {
   }
 }
 
+function isPermissionDenied(err: unknown): boolean {
+  return (err as { code?: string } | null)?.code === "permission-denied";
+}
+
+function productCostPayload(id: string, cost: unknown) {
+  return {
+    id,
+    bizId: BIZ_ID,
+    cost: Math.max(0, Number(cost ?? 0)),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+// Vendedores no pueden leer product_costs: se recuerda por usuario para no reintentar.
+let costAccessDeniedFor: string | null = null;
+
+/** Costos privados por producto. Para quien no es personal de oficina devuelve un mapa vacío. */
+export async function fetchProductCostMap(): Promise<Map<string, number>> {
+  const uid = auth.currentUser?.uid ?? null;
+  if (!uid || costAccessDeniedFor === uid) return new Map();
+  try {
+    const q = query(
+      collection(db, PRODUCT_COSTS_COLLECTION),
+      where("bizId", "==", BIZ_ID),
+      limit(1000),
+    );
+    return costMapFromDocs((await getDocs(q)).docs);
+  } catch (err) {
+    if (isPermissionDenied(err)) {
+      costAccessDeniedFor = uid;
+      return new Map();
+    }
+    handleFirestoreError(err, OperationType.LIST, PRODUCT_COSTS_COLLECTION);
+  }
+}
+
 export async function fetchCategoriesFirebase(): Promise<Category[]> {
   const docs = await listBizCollection("categories", 100);
   return docs
@@ -933,10 +977,42 @@ export async function fetchCategoriesFirebase(): Promise<Category[]> {
 }
 
 export async function fetchProductsFirebase(): Promise<Product[]> {
-  const docs = await listBizCollection("products", 1000);
+  const [docs, costs] = await Promise.all([
+    listBizCollection("products", 1000),
+    fetchProductCostMap(),
+  ]);
   return docs
-    .map((d) => mapProductDoc(d.id, d.data()))
+    .map((d) => mapProductDoc(d.id, d.data(), costs.get(d.id) ?? 0))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Mueve el costo heredado (campo `cost` dentro de products) a product_costs y borra
+ * el campo del producto. Idempotente: si ya hay costo privado, se conserva.
+ * Solo lo ejecuta personal de oficina; los vendedores nunca llegan aquí.
+ */
+export async function migrateLegacyProductCostsFirebase(ids: string[]): Promise<number> {
+  requireActiveUid();
+  let moved = 0;
+  for (const id of ids) {
+    const productRef = doc(db, "products", id);
+    const costRef = doc(db, PRODUCT_COSTS_COLLECTION, id);
+    const didMove = await runTransaction(db, async (tx) => {
+      const pSnap = await tx.get(productRef);
+      if (!pSnap.exists()) return false;
+      const legacy = legacyCostOf(pSnap.data());
+      if (legacy === null) return false;
+      const cSnap = await tx.get(costRef);
+      if (!cSnap.exists()) tx.set(costRef, productCostPayload(id, legacy));
+      tx.update(productRef, {
+        [LEGACY_COST_FIELD]: deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+      return true;
+    });
+    if (didMove) moved++;
+  }
+  return moved;
 }
 
 export async function fetchClientsFirebase(): Promise<Client[]> {
@@ -1793,9 +1869,14 @@ export const firebaseApi = {
           if (pInfo) {
             tx.update(pInfo.ref, {
               stock: round3(pInfo.stock + delta),
-              cost: lastCost.get(pid) ?? 0,
+              [LEGACY_COST_FIELD]: deleteField(),
               updatedAt: serverTimestamp(),
             });
+            tx.set(
+              doc(db, PRODUCT_COSTS_COLLECTION, pid),
+              productCostPayload(pid, lastCost.get(pid) ?? 0),
+              { merge: true },
+            );
           }
         }
       });
@@ -1931,13 +2012,17 @@ export const firebaseApi = {
         if (existingProds.some((p) => p.id !== id && p.code.toLowerCase() === code.toLowerCase())) {
           throw new Error("Ya existe un producto con ese código.");
         }
+        const costRef = doc(db, PRODUCT_COSTS_COLLECTION, id);
+        const batch = writeBatch(db);
         if (isUpdate) {
-          const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+          const patch: Record<string, unknown> = {
+            updatedAt: serverTimestamp(),
+            [LEGACY_COST_FIELD]: deleteField(),
+          };
           if ("code" in row) patch["code"] = code;
           if ("name" in row) patch["name"] = clip(row["name"], 200);
           if ("category_id" in row) patch["category_id"] = safeIdOrNull(row["category_id"]);
           if ("unit" in row) patch["unit"] = clip(row["unit"] || "und", 24);
-          if ("cost" in row) patch["cost"] = Math.max(0, Number(row["cost"] ?? 0));
           if ("price_detal" in row)
             patch["price_detal"] = Math.max(0, Number(row["price_detal"] ?? 0));
           if ("price_mayor" in row)
@@ -1949,16 +2034,15 @@ export const firebaseApi = {
             patch["presentations"] = Array.isArray(row["presentations"])
               ? row["presentations"].slice(0, 30)
               : [];
-          await updateDoc(ref, patch);
+          batch.update(ref, patch);
         } else {
-          await setDoc(ref, {
+          batch.set(ref, {
             id,
             bizId: BIZ_ID,
             code,
             name: clip(row["name"], 200),
             category_id: safeIdOrNull(row["category_id"]),
             unit: clip(row["unit"] || "und", 24),
-            cost: Math.max(0, Number(row["cost"] ?? 0)),
             price_detal: Math.max(0, Number(row["price_detal"] ?? 0)),
             price_mayor: Math.max(0, Number(row["price_mayor"] ?? 0)),
             stock: Number(row["stock"] ?? 0),
@@ -1971,8 +2055,15 @@ export const firebaseApi = {
             updatedAt: serverTimestamp(),
           });
         }
+        if ("cost" in row || !isUpdate) {
+          batch.set(costRef, productCostPayload(id, row["cost"]), { merge: true });
+        }
+        await batch.commit();
         const saved = await getDoc(ref);
-        return saved.exists() ? mapProductDoc(saved.id, saved.data()) : null;
+        if (!saved.exists()) return null;
+        const costSnap = await getDoc(costRef).catch(() => null);
+        const cost = costSnap?.exists() ? Number(costSnap.data()["cost"] ?? 0) : 0;
+        return mapProductDoc(saved.id, saved.data(), cost);
       }
 
       if (table === "categories") {
@@ -2186,6 +2277,13 @@ export const firebaseApi = {
   ): Promise<void> {
     requireActiveUid();
     try {
+      if (table === "products") {
+        const batch = writeBatch(db);
+        batch.delete(doc(db, "products", id));
+        batch.delete(doc(db, PRODUCT_COSTS_COLLECTION, id));
+        await batch.commit();
+        return;
+      }
       await deleteDoc(doc(db, table, id));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `${table}/${id}`);
@@ -3290,6 +3388,7 @@ export const firebaseApi = {
 
     // Clear existing business collections before importing (admin only)
     const collectionsToReplace = [
+      "product_costs",
       "payments",
       "stock_movements",
       "purchases",
@@ -3430,7 +3529,6 @@ export const firebaseApi = {
             name: clip(p["name"] || "Producto", 200),
             category_id: catId && catIds.has(catId) ? catId : null,
             unit: clip(p["unit"] || "und", 24),
-            cost: Math.max(0, Number(p["cost"] ?? 0)),
             price_detal: Math.max(0, Number(p["price_detal"] ?? 0)),
             price_mayor: Math.max(0, Number(p["price_mayor"] ?? 0)),
             stock: Number(p["stock"] ?? 0),
@@ -3440,6 +3538,9 @@ export const firebaseApi = {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           }),
+        );
+        prodOps.push((b) =>
+          b.set(doc(db, PRODUCT_COSTS_COLLECTION, id), productCostPayload(id, p["cost"])),
         );
       }
       await commitOps(prodOps);

@@ -361,7 +361,11 @@ function ActiveShell({
   }, [allowed, homePath, navigate]);
 
   useAutoBcv(profileDef.id === "admin");
-  useFirebaseRealtimeSync(true, canAccessRouteWithProfile(profileDef, "/personal"));
+  useFirebaseRealtimeSync(
+    true,
+    canAccessRouteWithProfile(profileDef, "/personal"),
+    roleKind !== "vendedor",
+  );
   const name = me.profile?.display_name || me.email;
   const canOpenConfig = canAccessRouteWithProfile(profileDef, "/configuracion");
 

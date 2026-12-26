@@ -1,4 +1,5 @@
 import { parseAmount, round2 } from "./format";
+import { productCodeSequence } from "./product-code";
 import { round3 } from "./pricing";
 
 export interface ParsedProductImportRow {
@@ -230,16 +231,6 @@ function parseBoolCell(raw: string): boolean {
   return !["no", "0", "false", "inactivo", "off"].includes(s);
 }
 
-function autoProductCode(name: string, rowNum: number): string {
-  const clean = name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9]/g, "")
-    .toUpperCase()
-    .slice(0, 4);
-  return `${clean || "IMP"}-${String(rowNum).padStart(3, "0")}`;
-}
-
 export function parseProductsCsv(
   rawText: string,
   existingCodes: Set<string>,
@@ -266,6 +257,7 @@ export function parseProductsCsv(
   }
 
   const seenCodesInFile = new Set<string>();
+  const nextAutoCode = productCodeSequence(existingCodes);
   const rows: ParsedProductImportRow[] = [];
 
   for (let i = 1; i < matrix.length; i++) {
@@ -277,7 +269,7 @@ export function parseProductsCsv(
 
     const name = (raw.name ?? "").trim();
     let code = (raw.code ?? "").trim().toUpperCase();
-    if (!code && name) code = autoProductCode(name, i + 1);
+    if (!code && name) code = nextAutoCode();
 
     const cost = round2(Math.max(0, parseAmount(raw.cost ?? "")));
     const detalRaw = parseAmount(raw.price_detal ?? "");
